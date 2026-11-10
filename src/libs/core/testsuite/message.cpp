@@ -50,3 +50,13 @@ TEST_CASE("Variadic messages obey integer and float promotions", "[message]")
     CHECK(message.Long() == -123);
     CHECK(message.Float() == 1.25f);
 }
+
+TEST_CASE("Message format mismatches report details", "[message]")
+{
+    MESSAGE message;
+    message.Reset("l", int32_t{1});
+
+    CHECK_THROWS_WITH(message.String(), Catch::Contains("expected 's' at index 0, got 'l'"));
+    CHECK(message.Long() == 1);
+    CHECK_THROWS_WITH(message.Long(), Catch::Contains("Read past end of message"));
+}

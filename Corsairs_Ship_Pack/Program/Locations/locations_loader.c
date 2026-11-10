@@ -192,7 +192,6 @@ bool LoadLocation(ref loc)
 	NullCharacter.TravelMap.Islands.Caiman.Shore.t0			= "shore16";
 	NullCharacter.TravelMap.Islands.Caiman.Shore.t1			= "shore17";
 	if (loc.id == "Bridgetown_Plantation") loc.type = "jungle";
-	GeoLogMark("LoadLocation " + loc.id); // Gregg: диагностика гео-дедупа (geometry_log=1) — маркер границы локации
 	// LEO: зал славы берёт текстуры стендов из папки профиля - слот пути ставим ДО загрузки моделей,
 	//   иначе стенды приедут с общими заглушками. Снимаем в конце: слот глобальный для рендера.
 	FinalGame_SetRankTexturePath(loc.id == FINAL_GAME_LOCATION);
@@ -879,7 +878,6 @@ bool LoadLocation(ref loc)
 		}
 	}
 
-	LocUpdateRPC(loc);
 	
 	FinalGame_SetRankTexturePath(false); // LEO: слот пути текстур дальше не нужен
 	FinalGame_ScheduleStartShot(); // LEO: снимок под первый ранг - его никто не «получает»

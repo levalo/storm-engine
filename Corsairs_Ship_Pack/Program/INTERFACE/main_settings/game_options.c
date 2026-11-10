@@ -27,7 +27,6 @@ void GetGameOptionsList()
 			case 9: s = "EnabledCMControls"; break;
 			case 10: s = "EnabledOldStore"; break;
 			case 11: s = "ShowExpLogs"; break;
-			case 12: s = "DiscordRPC"; break;
 			case 13: s = "ShowGameLog"; break;
 			case 14: s = "DirectSail"; break; // Gregg: доплытие между островами
 			case 15: s = "SpyglassFromMars"; break; // LEO: труба по CTRL от 3-го лица - с марса/палубы

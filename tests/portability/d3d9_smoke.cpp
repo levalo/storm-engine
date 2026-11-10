@@ -1,10 +1,20 @@
 #include <SDL2/SDL.h>
 #include <d3d9.h>
+#include "screenshot.h"
+
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_STATIC
+#define STBI_ONLY_JPEG
+#include <stb_image.h>
 
 #include <cstdio>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
 
 namespace
 {
@@ -69,9 +79,78 @@ bool verifyPixels(IDirect3DDevice9 *device, D3DCOLOR background, D3DCOLOR foregr
     }
     return true;
 }
+
+void verifyScreenshot(IDirect3DDevice9 *device, D3DCOLOR foreground, D3DCOLOR background)
+{
+    const auto image = storm::screenshot::captureBackBuffer(device);
+    if (image.width != 640 || image.height != 480)
+        throw std::runtime_error("Screenshot backbuffer size is incorrect");
+    const auto center = (240 * image.width + 320) * 3;
+    if (image.rgb[center] != ((foreground >> 16) & 255) ||
+        image.rgb[center + 1] != ((foreground >> 8) & 255) || image.rgb[center + 2] != (foreground & 255))
+        throw std::runtime_error("Screenshot RGB channels do not match the rendered triangle");
+    for (const auto sample : {std::pair{80, foreground}, std::pair{440, background}})
+    {
+        const auto offset = (sample.first * image.width + 320) * 3;
+        if (image.rgb[offset] != ((sample.second >> 16) & 255) ||
+            image.rgb[offset + 1] != ((sample.second >> 8) & 255) ||
+            image.rgb[offset + 2] != (sample.second & 255))
+            throw std::runtime_error("Screenshot vertical orientation is incorrect");
+    }
+
+    IDirect3DSurface9 *rawOriginal = nullptr, *rawAlternate = nullptr;
+    if (!check(device->GetRenderTarget(0, &rawOriginal), "Get original render target"))
+        throw std::runtime_error("Unable to get original render target");
+    const std::unique_ptr<IDirect3DSurface9, ComRelease<IDirect3DSurface9>> original(rawOriginal);
+    if (!check(device->CreateRenderTarget(16, 16, D3DFMT_X8R8G8B8, D3DMULTISAMPLE_NONE, 0,
+                                          FALSE, &rawAlternate, nullptr), "Create alternate render target"))
+        throw std::runtime_error("Unable to create alternate render target");
+    const std::unique_ptr<IDirect3DSurface9, ComRelease<IDirect3DSurface9>> alternate(rawAlternate);
+    if (!check(device->SetRenderTarget(0, alternate.get()), "Set alternate render target"))
+        throw std::runtime_error("Unable to set alternate render target");
+    const auto backBufferImage = storm::screenshot::captureBackBuffer(device);
+    if (!check(device->SetRenderTarget(0, original.get()), "Restore render target") ||
+        backBufferImage.rgb != image.rgb || backBufferImage.width != image.width || backBufferImage.height != image.height)
+        throw std::runtime_error("Screenshot captured the current render target instead of the backbuffer");
+
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("storm-gpu-screenshot-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct RemoveDirectory
+    {
+        std::filesystem::path path;
+        ~RemoveDirectory() { std::filesystem::remove_all(path); }
+    } cleanup{directory};
+    const auto request = storm::screenshot::makeRequest((directory / "profile" / "Rank1.jpg").string(), 160, 120);
+    storm::screenshot::save(image, request);
+    std::ifstream file(request.path, std::ios::binary);
+    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    int width = 0, height = 0, channels = 0;
+    const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
+        stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &width, &height, &channels, 3),
+        stbi_image_free);
+    if (!pixels || width != 160 || height != 120)
+        throw std::runtime_error("Screenshot JPEG cannot be decoded at the requested size");
+    const auto index = (60 * width + 80) * 3;
+    for (int channel = 0; channel < 3; ++channel)
+    {
+        if (std::abs(static_cast<int>(pixels.get()[index + channel]) - image.rgb[center + channel]) > 5)
+            throw std::runtime_error("Screenshot JPEG colors do not match the rendered triangle");
+    }
+    const auto decoded = storm::screenshot::loadJpeg(request.path);
+    const std::unique_ptr<IDirect3DTexture9, ComRelease<IDirect3DTexture9>> texture(
+        storm::screenshot::createTexture(device, decoded));
+    D3DLOCKED_RECT locked{};
+    if (!check(texture->LockRect(0, &locked, nullptr, D3DLOCK_READONLY), "Lock uploaded rank texture"))
+        throw std::runtime_error("Unable to read uploaded rank texture");
+    const auto *pixel = static_cast<const uint8_t *>(locked.pBits) + 60 * locked.Pitch + 80 * 4;
+    const bool matches = pixel[0] == decoded.rgb[index + 2] && pixel[1] == decoded.rgb[index + 1] &&
+                         pixel[2] == decoded.rgb[index] && pixel[3] == 255;
+    if (!check(texture->UnlockRect(0), "Unlock uploaded rank texture") || !matches)
+        throw std::runtime_error("Uploaded rank screenshot texture has incorrect colors");
+}
 }
 
-int main()
+int main() try
 {
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
     {
@@ -159,9 +238,48 @@ int main()
             return EXIT_FAILURE;
         if (frame == 0 && !verifyPixels(device.get(), color, triangleColor))
             return EXIT_FAILURE;
+        if (frame == 0)
+            verifyScreenshot(device.get(), triangleColor, color);
         if (!check(device->Present(nullptr, nullptr, nullptr, nullptr), "Present"))
             return EXIT_FAILURE;
     }
-    std::printf("PASS: verified rendered pixels and presented %d native D3D9 frames.\n", frameCount);
+    DWORD qualityLevels = 0;
+    if (SUCCEEDED(d3d->CheckDeviceMultiSampleType(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, parameters.BackBufferFormat,
+                                                 TRUE, D3DMULTISAMPLE_2_SAMPLES, &qualityLevels)))
+    {
+        parameters.MultiSampleType = D3DMULTISAMPLE_2_SAMPLES;
+        if (!check(device->Reset(&parameters), "Reset for multisampled screenshot") ||
+            !check(device->Clear(0, nullptr, D3DCLEAR_TARGET, triangleColor, 1.0f, 0), "Clear multisampled backbuffer") ||
+            !check(device->BeginScene(), "Begin multisampled scene") ||
+            !check(device->EndScene(), "End multisampled scene"))
+            return EXIT_FAILURE;
+        verifyScreenshot(device.get(), triangleColor, triangleColor);
+        std::printf("PASS: multisampled backbuffer resolve and JPEG texture upload.\n");
+    }
+    else
+        std::printf("2x MSAA is unsupported by this adapter; multisampled screenshot check not run.\n");
+
+    if (SUCCEEDED(d3d->CheckDeviceType(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, D3DFMT_R5G6B5, TRUE)))
+    {
+        parameters.BackBufferFormat = D3DFMT_R5G6B5;
+        parameters.MultiSampleType = D3DMULTISAMPLE_NONE;
+        constexpr auto red = D3DCOLOR_XRGB(255, 0, 0);
+        if (!check(device->Reset(&parameters), "Reset for RGB565 screenshot") ||
+            !check(device->Clear(0, nullptr, D3DCLEAR_TARGET, red, 1.0f, 0), "Clear RGB565 backbuffer") ||
+            !check(device->BeginScene(), "Begin RGB565 scene") ||
+            !check(device->EndScene(), "End RGB565 scene"))
+            return EXIT_FAILURE;
+        verifyScreenshot(device.get(), red, red);
+        std::printf("PASS: RGB565 backbuffer capture and JPEG texture upload.\n");
+    }
+    else
+        std::printf("RGB565 windowed backbuffers are unsupported by this adapter; format check not run.\n");
+
+    std::printf("PASS: verified rendered pixels, resized JPEG capture/texture upload, and %d native D3D9 frames.\n", frameCount);
     return EXIT_SUCCESS;
+}
+catch (const std::exception &error)
+{
+    std::fprintf(stderr, "D3D9 graphics check failed: %s\n", error.what());
+    return EXIT_FAILURE;
 }

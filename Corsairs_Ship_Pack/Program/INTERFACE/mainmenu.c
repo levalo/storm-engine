@@ -85,7 +85,6 @@ void InitInterface(string iniName)
 	}
 	oldMusicID = 0;
 	musicName = "";
-	MainMenuUpdateRPC();
 	SetMusic("music_MainMenu");
 	SetEventHandler("ShowChangesWindow","ShowChangesWindow",0);
 	// LEO: покачивание записок и смена подсказок на месте

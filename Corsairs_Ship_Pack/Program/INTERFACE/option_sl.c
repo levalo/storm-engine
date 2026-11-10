@@ -162,13 +162,6 @@ void GetRealOptions(ref optref)
 		optref.sound.EnabledAltSoundsGun = false;
 	}
 
-	if( CheckAttribute(&InterfaceStates,"DiscordRPC") ) {
-		optref.game.DiscordRPC = sti(InterfaceStates.DiscordRPC);
-	} else {
-		optref.game.DiscordRPC = true;
-	}
-	SwitchRPC(optref.game.DiscordRPC);
-
 	if( CheckAttribute(&InterfaceStates,"StreamerMode") ) {
 		optref.sound.StreamerMode = sti(InterfaceStates.StreamerMode);
 	} else {
@@ -740,13 +733,6 @@ void SetCurentOptions(ref optref)
 	} else {
 		InterfaceStates.EnabledAltSoundsGun = false;
 	}
-
-	if( CheckAttribute(optref,"game.DiscordRPC") ) {
-		InterfaceStates.DiscordRPC = optref.game.DiscordRPC;
-	} else {
-		InterfaceStates.DiscordRPC = true;
-	}
-	SwitchRPC(InterfaceStates.DiscordRPC);
 
 	if( CheckAttribute(optref,"sound.StreamerMode") ) {
 		InterfaceStates.StreamerMode = optref.sound.StreamerMode;

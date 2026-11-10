@@ -99,24 +99,77 @@ Logs and saves use the engine's SDL preference directory, normally
 `~/Library/Application Support/Akella/Sea Dogs`. Consult `Logs/error.log` for
 script compilation diagnostics.
 
-**Current blocker:** the mod calls `MakeShotToFile(path, width, height)` in
-`Program/scripts/FinalGame.c:66`. The mod declares this native function in
-`Program/seadogs.c:106`, but this engine does not implement or register it.
-The compiler's `args:0` diagnostic does not indicate a working zero-argument
-implementation. The existing renderer screenshot file writer is Windows-only
-and uses timestamped screenshot paths, so replacing the call would not preserve
-the mod's per-profile rank images. Preserving this feature requires an engine
-implementation with macOS image encoding and the requested output path.
+`MakeShotToFile(path, width, height)` is now implemented and registered with
+three script arguments. It queues a backbuffer capture after rendering ends
+and before presentation, including a resolve for multisampled backbuffers.
+Each zero dimension retains the corresponding screen dimension; `(0, 0)`
+therefore saves at full resolution. Positive dimensions resize the image.
+Windows path separators are accepted, parent directories are created, and
+JPEG (`.jpg`/`.jpeg`), PNG, BMP, and TGA output is supported. Image codecs and
+the image resizer are fetched at pinned revisions during configuration.
+
+The return value is `1` when the request is accepted, or `0` for an invalid
+request or unavailable device. Since capture is deferred, acceptance does not
+guarantee a file was written: capture, resize, and filesystem failures are
+reported through the engine log, including the requested filename.
+The existing timestamped screenshot hotkey is unchanged.
+
+Raw JPEG texture loading is also implemented on macOS/Linux so the rank
+gallery can use the generated images, rather than only writing them.
+Original game scripts and the rank-gallery feature have not been disabled.
+
+The session journal is implemented in `ScriptLocationLibrary`:
+
+- `GameLogAdd(string text)` appends an owned copy in chronological order.
+  Printable inline color markers `\1`, `\2`, and `\6`, as used by the mod,
+  and their corresponding control bytes are removed without changing other
+  text or UTF-8 bytes.
+- `GameLogGetCount()` returns the entry count.
+- `GameLogGetLine(int index)` returns the zero-based entry. Invalid indices
+  report an engine diagnostic and fail the script call.
+- `GameLogClear()` clears all entries.
+
+History is kept in engine-process memory, outside script/savegame data, so
+script-segment unloads and savegame loads do not reset it. It is not written
+to disk and starts empty on the next engine launch; there is no rolling cap
+that silently discards older entries. Script options still determine which
+messages are recorded. Storage tests and a native-engine script check verified
+the four functions, marker removal, and retention across segment reloads.
+
+Discord integration has been removed from the supplied game's scripts at the
+user's request: the native declaration, presence-update hooks, world-map timer,
+implementation, and settings option are gone. No engine-side Discord stub is
+used. The changed scripts have also been copied into the existing staged game.
+The launcher does not automatically refresh `Program` in an existing stage;
+future script changes must likewise be copied there before testing.
+
+The optional `GeoLogMark` diagnostic declaration and location-load call have
+also been removed from the original and staged scripts at the user's request.
+This removes location markers for geometry-deduplication diagnostics, not
+geometry loading or gameplay.
+
+**Current blockers:** the latest startup passes the earlier missing-native
+diagnostics and creates a native 1280x720 D3D9 swapchain. It reports expression
+compilation errors in `Program/scripts/CompanionTravel.c`, beginning at line
+1081 (`No matching ')' in expression`), with further errors at later lines.
+The earlier `Incorrect message data` abort was the mod sending
+`MSG_SHIP_DO_FAKE_FIRE` as `"ls"` (without the float spread time) and its
+`Ship_FakeFire` handler reading a fifth `aref` argument. The original engine read
+past the message end silently. `SHIP` now treats the spread time as optional
+(default 0) and appends the ship character to the `Ship_FakeFire` event. Message
+type mismatches now name the expected type, index and format. Script
+`SendMessage` calls now catch them and log them as `RUNTIME ERROR` instead of aborting.
+The mod also calls engine natives this engine lacks (for example `clamp`/`Clamp`
+in `interface/mainmenu.c`, and `GetShipModelBox`). These log
+`Invalid function call` and need investigation.
 The supplied mod's shared headers also contain 47 additional numeric
 message IDs; the 65 shared numeric IDs compared against the base headers retain
 their values. This demonstrates that `target_version = coas` is insufficient
 to establish compatibility with the modified Windows engine.
 
-Startup currently fails with `fail to create program` after reporting the
-`MakeShotToFile` argument mismatch. No argument checks or game features have
-been disabled to force startup. Work is paused at the verified native base
-engine; the next step is obtaining the matching modified engine source or
-undertaking a separate, explicitly scoped compatibility effort.
+Apart from the explicitly requested Discord and geometry-log marker removals,
+no argument checks or gameplay features have been disabled to force startup.
+The rank gallery has not yet been reached in the running mod.
 
 ## Build and run the checks
 
@@ -139,8 +192,12 @@ DYLD_LIBRARY_PATH="$(brew --prefix)/lib" \
 ```
 
 Success requires creating a D3D9 hardware device, drawing a fixed-function
-triangle, checking background/triangle pixels by GPU readback, and presenting
-all 120 frames. The check explicitly selects DXVK's SDL2 driver to match the
+triangle, checking background/triangle pixels by GPU readback, saving and
+decoding a resized JPEG, uploading it as a texture and checking its pixels,
+and presenting all 120 frames. When supported, it also checks multisampled
+backbuffer capture. CPU screenshot tests cover full-size and resized output,
+RGB order, vertical orientation, UTF-8 filenames, and invalid inputs/output
+failures. The check explicitly selects DXVK's SDL2 driver to match the
 engine, even if SDL3 is also installed.
 Missing Vulkan support, device creation errors, presentation errors, and closing
 the window early are failures, not skipped checks. Inspect the DXVK log if

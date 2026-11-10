@@ -1861,7 +1861,16 @@ DATA *COMPILER::BC_CallIntFunction(uint32_t func_code, DATA *&pVResult, uint32_t
         if (pE)
         {
             ms.Move2Start();
-            mresult = pE->ProcessMessage(ms);
+            try
+            {
+                mresult = pE->ProcessMessage(ms);
+            }
+            catch (const std::exception &e)
+            {
+                auto *pClass = core_internal.FindVMA(static_cast<int32_t>(core_internal.GetClassCode(ent)));
+                SetError("SendMessage to '%s' failed: %s", pClass ? pClass->GetName() : "unknown class", e.what());
+                mresult = 0;
+            }
         }
         for (n = 0; n < arguments; n++)
         {

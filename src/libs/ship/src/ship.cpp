@@ -1348,7 +1348,8 @@ uint64_t SHIP::ProcessMessage(MESSAGE &message)
     }
     case MSG_SHIP_DO_FAKE_FIRE: {
         const std::string &cBort = message.String();
-        float fRandTime = message.Float();
+        // Some mods send only "ls"; the original engine silently read past the message end here.
+        const float fRandTime = message.ParamValid() ? message.Float() : 0.0f;
         FakeFire(cBort.c_str(), fRandTime);
     }
     break;
@@ -1404,8 +1405,9 @@ void SHIP::FakeFire(const char *sBort, float fRandTime)
                 CVECTOR vDirTemp = mRot * vDir;
                 float fDir = NormalizeAngle(atan2f(vDirTemp.x, vDirTemp.z));
 
-                core.PostEvent("Ship_FakeFire", (uint32_t)(1000 * fRandTime * rand() / RAND_MAX), "ffff", vCurPos.x,
-                               vCurPos.y, vCurPos.z, fDir);
+                // Trailing ship character is read by mods (e.g. Corsairs Ship Pack); base scripts ignore it.
+                core.PostEvent("Ship_FakeFire", (uint32_t)(1000 * fRandTime * rand() / RAND_MAX), "ffffa", vCurPos.x,
+                               vCurPos.y, vCurPos.z, fDir, GetACharacter());
             }
         }
         dwIdx++;

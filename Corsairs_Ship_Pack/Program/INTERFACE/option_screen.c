@@ -934,7 +934,6 @@ void IReadVariableAfterInit()
 	if( !CheckAttribute(&InterfaceStates,"EnabledCMControls") ) 	InterfaceStates.EnabledCMControls = 0;
 	if( !CheckAttribute(&InterfaceStates,"EnabledOldStore") ) 		InterfaceStates.EnabledOldStore = 0;
 	if( !CheckAttribute(&InterfaceStates,"EnabledAltSoundsGun") ) 	InterfaceStates.EnabledAltSoundsGun = 0;
-	if( !CheckAttribute(&InterfaceStates,"DiscordRPC") ) 	        InterfaceStates.DiscordRPC = 1;
 	if( !CheckAttribute(&InterfaceStates,"StreamerMode") ) 	        InterfaceStates.StreamerMode = 0;
 	if( !CheckAttribute(&InterfaceStates,"ShowExpLogs") ) 			InterfaceStates.ShowExpLogs = 0;
 	if( !CheckAttribute(&InterfaceStates,"ShowGameLog") ) 			InterfaceStates.ShowGameLog = 1;
@@ -3039,10 +3038,6 @@ void ShowSimpleOptionInfo(string sNode)
 		case "ChopBodies":
 			sHeader = XI_ConvertString("ChopBodies");
 			sText1 = XI_ConvertString("ChopBodies_descr");
-		break;
-		case "DiscordRPC":
-			sHeader = XI_ConvertString("DiscordRPC");
-			sText1 = XI_ConvertString("DiscordRPC_descr");
 		break;
 		case "StreamerMode":
 			sHeader = XI_ConvertString("StreamerMode");

@@ -10,6 +10,7 @@
 #include "dx9render.h"
 #include "vma.hpp"
 #include "platform/platform.hpp"
+#include "screenshot.h"
 
 #include "d3d9types.h"
 #include "script_libriary.h"
@@ -325,6 +326,8 @@ class DX9RENDER : public VDX9RENDER
     HRESULT ImageBlt(int32_t nTextureId, RECT *pDstRect, RECT *pSrcRect) override;
 
     void MakeScreenShot();
+    bool QueueScreenShot(const char *path, int32_t width, int32_t height);
+    void SaveQueuedScreenShots();
     bool LoadTextureSurface(std::fstream &fileS, IDirect3DSurface9 *suface, uint32_t mipSize, uint32_t width,
                             uint32_t height, bool isSwizzled);
     uint32_t LoadCubmapSide(std::fstream &fileS, IDirect3DCubeTexture9 *tex, D3DCUBEMAP_FACES face, uint32_t numMips,
@@ -569,6 +572,7 @@ private:
     D3DFORMAT stencil_format;
 
     bool bMakeShoot;
+    std::vector<storm::screenshot::Request> pendingScreenShots;
     bool bWindow;
     bool bBackBufferCanLock;
 

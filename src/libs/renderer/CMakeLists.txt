@@ -1,3 +1,5 @@
+include(StormImageCodecs)
+
 if (WIN32)
 set(SYSTEM_DEPS "legacy_stdio_definitions")
 else()
@@ -7,5 +9,5 @@ endif()
 STORM_SETUP(
     TARGET_NAME renderer
     TYPE storm_module
-    DEPENDENCIES core directx util ${SYSTEM_DEPS}
+    DEPENDENCIES core directx util storm-image-codecs ${SYSTEM_DEPS}
 )

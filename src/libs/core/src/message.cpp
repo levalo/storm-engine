@@ -135,9 +135,13 @@ bool MESSAGE::Set(ATTRIBUTES *value)
 void MESSAGE::ValidateFormat(char c)
 {
     if (format_.empty())
-        throw std::runtime_error("Read from empty message");
+        throw std::runtime_error(fmt::format("Read from empty message (expected '{}')", c));
+    if (index >= format_.size())
+        throw std::runtime_error(fmt::format("Read past end of message: expected '{}' at index {}, format \"{}\"", c,
+                                             index, format_));
     if (format_[index] != c)
-        throw std::runtime_error("Incorrect message data");
+        throw std::runtime_error(fmt::format("Incorrect message data: expected '{}' at index {}, got '{}', format \"{}\"",
+                                             c, index, format_[index], format_));
     index++;
 }
 

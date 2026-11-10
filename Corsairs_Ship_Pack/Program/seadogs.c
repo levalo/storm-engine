@@ -38,7 +38,6 @@
 #include "Achievements.c"
 #include "store\store.h"
 #include "interface\interface.c"
-#include "discord\discord.c"
 #include "OnLoadReinit.c"
 #include "Addons\utils.c"
 #include "Controls\hotkey_travel.c"
@@ -81,7 +80,6 @@ native int Clamp(int iValue, int iMin, int iMax);
 native float GetShipModelBox(string sModel, int iAxis);
 native int RDTSC_B();
 native int RDTSC_E(int iRDTSC);
-native void SetDiscordRPC(string details, string state, string button, string nation);
 native void ApplyVideoMode(int vbNewW, int vbNewH, int render, int msaa, bool vsync);
 native void SetFpsOptions(int bShowFps, int iMaxFps); // Gregg: показ FPS + кап FPS наживую (пишет engine.ini)
 native void SetLetterbox(int on); // Gregg: тумблер letterbox наживую (пишет engine.ini [Interface] Letterbox)
@@ -96,7 +94,6 @@ native void SetPinTextures(int on); // Gregg: кэш текстур неба в�
 native void SetScriptCache(int mode); // Gregg: кэш скомпилированных скриптов 0/1/2 (пишет engine.ini [script] cache_mode; рестарт-онли)
 native void SetShadowMode(int idx); // Gregg: режим теней 0=Нет/1=Упрощённые/2=Стандартные (engine.ini [Shadow]; рестарт-онли)
 native void SetFlareMode(int idx);  // Gregg: режим корабельных фларов 0=Сокращённые/1=Полные (engine.ini [Ship] FlareMode; рестарт-онли)
-native void GeoLogMark(string label); // Gregg: диагностика гео-дедупа — маркер границы локации в geoDedup.txt (при geometry_log=1)
 
 native int SetTexturePath(int iLevel, string sPath);
 native int SetGlowParams(float fBlurBrushSize, int Intensivity, int BlurPasses);

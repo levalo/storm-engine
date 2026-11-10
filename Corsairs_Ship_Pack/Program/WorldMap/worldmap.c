@@ -536,7 +536,6 @@ void wdmCreateWorldMap()
 	worldMap.addQuestEncounters = "updateQuest";
 	InitWmInterface();
 	SendMessage(&worldMap, "ll", MSG_WORLDMAP_SET_NATION_FLAG,  sti(pchar.nation));
-	StartWDMUpdateRPC();
 }
 
 void wdmLoadSavedMap()

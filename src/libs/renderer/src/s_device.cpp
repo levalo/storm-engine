@@ -196,6 +196,21 @@ uint32_t slReleaseTexture(VS_STACK *pS)
     return IFUNCRESULT_OK;
 }
 
+uint32_t MakeShotToFile(VS_STACK *stack)
+{
+    const int32_t height = stack->Pop()->GetInt();
+    const int32_t width = stack->Pop()->GetInt();
+    const auto *path = stack->Pop()->GetString();
+    auto *renderer = static_cast<DX9RENDER *>(core.GetService("dx9render"));
+    bool queued = false;
+    if (renderer)
+        queued = renderer->QueueScreenShot(path, width, height);
+    else
+        core.Trace("MakeShotToFile: renderer is unavailable");
+    stack->Push()->Set(queued ? 1 : 0);
+    return IFUNCRESULT_OK;
+}
+
 bool DX9RENDER_SCRIPT_LIBRIARY::Init()
 {
     IFUNCINFO sIFuncInfo;
@@ -228,6 +243,12 @@ bool DX9RENDER_SCRIPT_LIBRIARY::Init()
     sIFuncInfo.pFuncName = "ReleaseTexture";
     sIFuncInfo.pReturnValueName = "void";
     sIFuncInfo.pFuncAddress = slReleaseTexture;
+    core.SetScriptFunction(&sIFuncInfo);
+
+    sIFuncInfo.nArguments = 3;
+    sIFuncInfo.pFuncName = "MakeShotToFile";
+    sIFuncInfo.pReturnValueName = "int";
+    sIFuncInfo.pFuncAddress = MakeShotToFile;
     core.SetScriptFunction(&sIFuncInfo);
 
     return true;
@@ -1267,6 +1288,8 @@ bool DX9RENDER::DX9EndScene()
     if (bMakeShoot)
         MakeScreenShot();
 
+    SaveQueuedScreenShots();
+
     const HRESULT hRes = d3d9->Present(nullptr, nullptr, nullptr, nullptr);
 
     if (hRes == D3DERR_DEVICELOST)
@@ -1457,7 +1480,7 @@ bool DX9RENDER::TextureLoad(int32_t t)
     if (!fileS.is_open())
     {
         // try to load without '.tx' (e.g. raw Targa)
-        std::filesystem::path path_to_tex{fn};
+        auto path_to_tex = std::filesystem::u8path(fio->ConvertPathResource(fn));
         path_to_tex.replace_extension();
         if (exists(path_to_tex))
         {
@@ -1770,9 +1793,8 @@ bool DX9RENDER::TextureLoad(int32_t t)
 
 bool DX9RENDER::TextureLoadUsingD3DX(const char* path, int32_t t)
 {
-#ifdef _WIN32 // TextureLoadUsingD3DX - used only for loading raw Targa
-    // TODO: reimplement the whole thing in a tidy way
-    IDirect3DTexture9 *pTex;
+#ifdef _WIN32
+    IDirect3DTexture9 *pTex = nullptr;
     if(CHECKD3DERR(D3DXCreateTextureFromFileA(d3d9, path, &pTex)))
     {
         delete Textures[t].name;
@@ -1780,8 +1802,34 @@ bool DX9RENDER::TextureLoadUsingD3DX(const char* path, int32_t t)
         return false;
     }
 
-    D3DSURFACE_DESC desc;
-    pTex->GetLevelDesc(0, &desc);
+#else
+    auto extension = std::filesystem::u8path(path).extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (extension != ".jpg" && extension != ".jpeg")
+    {
+        core.Trace("Unsupported raw texture format: %s", path);
+        return false;
+    }
+    IDirect3DTexture9 *pTex = nullptr;
+    try
+    {
+        pTex = storm::screenshot::createTexture(d3d9, storm::screenshot::loadJpeg(std::filesystem::u8path(path)));
+    }
+    catch (const std::exception &error)
+    {
+        core.Trace("Unable to load rank screenshot '%s': %s", path, error.what());
+        return false;
+    }
+#endif
+
+    D3DSURFACE_DESC desc{};
+    if (CHECKD3DERR(pTex->GetLevelDesc(0, &desc)))
+    {
+        core.Trace("Unable to describe raw texture: %s", path);
+        pTex->Release();
+        return false;
+    }
 
     Textures[t].hash = 0;
     Textures[t].ref = 1;
@@ -1791,9 +1839,6 @@ bool DX9RENDER::TextureLoadUsingD3DX(const char* path, int32_t t)
     Textures[t].loaded = true;
 
     return true;
-#else
-    return false;
-#endif
 }
 
 IDirect3DBaseTexture9 *DX9RENDER::GetBaseTexture(int32_t iTexture)
@@ -3250,6 +3295,55 @@ using TGA_H = struct tagTGA_H
 void DX9RENDER::SaveShoot()
 {
     bMakeShoot = true;
+}
+
+bool DX9RENDER::QueueScreenShot(const char *path, int32_t width, int32_t height)
+{
+    if (!d3d9)
+    {
+        core.Trace("MakeShotToFile rejected: D3D9 device is unavailable");
+        return false;
+    }
+    try
+    {
+        pendingScreenShots.push_back(storm::screenshot::makeRequest(path ? path : "", width, height));
+        return true;
+    }
+    catch (const std::exception &error)
+    {
+        core.Trace("MakeShotToFile rejected '%s': %s", path ? path : "(null)", error.what());
+        return false;
+    }
+}
+
+void DX9RENDER::SaveQueuedScreenShots()
+{
+    if (pendingScreenShots.empty())
+        return;
+    auto requests = std::move(pendingScreenShots);
+    pendingScreenShots.clear();
+    storm::screenshot::Image image{};
+    try
+    {
+        image = storm::screenshot::captureBackBuffer(d3d9);
+    }
+    catch (const std::exception &error)
+    {
+        for (const auto &request : requests)
+            core.Trace("MakeShotToFile failed for '%s': %s", request.path.u8string().c_str(), error.what());
+        return;
+    }
+    for (const auto &request : requests)
+    {
+        try
+        {
+            storm::screenshot::save(image, request);
+        }
+        catch (const std::exception &error)
+        {
+            core.Trace("MakeShotToFile failed for '%s': %s", request.path.u8string().c_str(), error.what());
+        }
+    }
 }
 
 void DX9RENDER::MakeScreenShot()

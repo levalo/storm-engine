@@ -1,4 +1,5 @@
 #include "location_script_lib.h"
+#include "game_log.h"
 
 #include <thread>
 
@@ -10,6 +11,67 @@
 #include "v_s_stack.h"
 
 //============================================================================================
+
+namespace
+{
+// The journal belongs to the engine process, not a loaded script library or savegame.
+GameLog gameLog;
+
+uint32_t slGameLogAdd(VS_STACK *stack)
+{
+    auto *argument = stack->Pop();
+    const char *text = nullptr;
+    if (!argument || !argument->Get(text) || !text)
+    {
+        core.Trace("GameLogAdd: expected a string argument");
+        return IFUNCRESULT_FAILED;
+    }
+    gameLog.add(text);
+    return IFUNCRESULT_OK;
+}
+
+uint32_t slGameLogGetCount(VS_STACK *stack)
+{
+    auto *result = stack->Push();
+    if (!result)
+    {
+        core.Trace("GameLogGetCount: unable to push return value");
+        return IFUNCRESULT_FAILED;
+    }
+    result->Set(gameLog.count());
+    return IFUNCRESULT_OK;
+}
+
+uint32_t slGameLogGetLine(VS_STACK *stack)
+{
+    auto *argument = stack->Pop();
+    int32_t index = 0;
+    if (!argument || !argument->Get(index))
+    {
+        core.Trace("GameLogGetLine: expected an integer index");
+        return IFUNCRESULT_FAILED;
+    }
+    if (index < 0 || index >= gameLog.count())
+    {
+        core.Trace("GameLogGetLine: index %d outside journal with %d entries", index, gameLog.count());
+        return IFUNCRESULT_FAILED;
+    }
+    auto *result = stack->Push();
+    if (!result)
+    {
+        core.Trace("GameLogGetLine: unable to push return value");
+        return IFUNCRESULT_FAILED;
+    }
+    result->Set(gameLog.line(index));
+    return IFUNCRESULT_OK;
+}
+
+uint32_t slGameLogClear(VS_STACK *)
+{
+    gameLog.clear();
+    return IFUNCRESULT_OK;
+}
+}
 
 struct LocationFindCacheElement
 {
@@ -316,6 +378,30 @@ uint32_t slNativeSetReloadNextTipsImage(VS_STACK *pS)
 bool ScriptLocationLibrary::Init()
 {
     IFUNCINFO sIFuncInfo;
+    sIFuncInfo.nArguments = 1;
+    sIFuncInfo.pFuncName = "GameLogAdd";
+    sIFuncInfo.pReturnValueName = "void";
+    sIFuncInfo.pFuncAddress = slGameLogAdd;
+    core.SetScriptFunction(&sIFuncInfo);
+
+    sIFuncInfo.nArguments = 0;
+    sIFuncInfo.pFuncName = "GameLogGetCount";
+    sIFuncInfo.pReturnValueName = "int";
+    sIFuncInfo.pFuncAddress = slGameLogGetCount;
+    core.SetScriptFunction(&sIFuncInfo);
+
+    sIFuncInfo.nArguments = 1;
+    sIFuncInfo.pFuncName = "GameLogGetLine";
+    sIFuncInfo.pReturnValueName = "string";
+    sIFuncInfo.pFuncAddress = slGameLogGetLine;
+    core.SetScriptFunction(&sIFuncInfo);
+
+    sIFuncInfo.nArguments = 0;
+    sIFuncInfo.pFuncName = "GameLogClear";
+    sIFuncInfo.pReturnValueName = "void";
+    sIFuncInfo.pFuncAddress = slGameLogClear;
+    core.SetScriptFunction(&sIFuncInfo);
+
     sIFuncInfo.nArguments = 2;
     sIFuncInfo.pFuncName = "NativeFindCharacter";
     sIFuncInfo.pReturnValueName = "int";

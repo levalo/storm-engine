@@ -1493,7 +1493,6 @@ void SeaLogin(ref Login)
 	PostEvent("Sea_FirstInit", 1);
 	
 	ShipShowName();
-	SeaUpdateRPC(Login);
 }
 
 void Sea_LoginGroup(string sGroupID)
@@ -1961,7 +1960,6 @@ bool bSeaLoad = false;
 
 void Sea_Load()
 {
-	SeaUpdateRPC(AISea);
 	int i, iTemp[MAX_SHIPS_ON_SEA];
 	ref chr;
 
