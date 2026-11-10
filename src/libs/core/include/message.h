@@ -2,6 +2,7 @@
 
 #include <cstdarg>
 #include <cstring>
+#include <type_traits>
 #include <variant>
 
 #include "c_vector.h"
@@ -19,7 +20,10 @@ namespace detail {
 template<typename T>
 MessageParam convertMessageParam(T value)
 {
-    return MessageParam(value);
+    if constexpr (std::is_same_v<T, uintptr_t>)
+        return MessageParam(static_cast<entid_t>(value));
+    else
+        return MessageParam(value);
 }
 
 template<>

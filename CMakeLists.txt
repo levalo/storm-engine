@@ -2,8 +2,17 @@ cmake_minimum_required(VERSION 3.18)
 project(storm-engine)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-include(conan)
 include(StormSetup)
+
+option(STORM_PORTABILITY_TESTS_ONLY "Build native portability checks without the game engine" OFF)
+if(STORM_PORTABILITY_TESTS_ONLY)
+    enable_testing()
+    include(StormSIMD)
+    add_subdirectory(tests/portability)
+    return()
+endif()
+
+include(StormSIMD)
 
 option(STORM_ENABLE_CRASH_REPORTS "Enable automatic crash reports" OFF)
 option(STORM_ENABLE_STEAM "Enable Steam integration" OFF)
@@ -20,13 +29,17 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Debug
 
 set(STORM_WATERMARK_FILE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/watermark.hpp CACHE FILEPATH "Include file containing build revision, etc." FORCE)
 
-if (WIN32)
+if(APPLE)
+    include(StormMacOS)
+elseif (WIN32)
     set(SDL2_LIBRARIES "sdl")
 else()
     include(linux)
 endif()
 
 ### Set up third-party dependencies
+if(NOT APPLE)
+include(conan)
 set(ENV{CONAN_REVISIONS_ENABLED} 1)
 conan_add_remote(NAME storm
     URL https://storm.jfrog.io/artifactory/api/conan/conan-remote
@@ -49,6 +62,7 @@ foreach (conan_target ${CONAN_TARGETS})
     string(REPLACE "CONAN_PKG::" "" unprefixed_target ${conan_target})
 	add_library(${unprefixed_target} ALIAS ${conan_target})
 endforeach()
+endif()
 ###
 
 ### Set up build scripts

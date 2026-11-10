@@ -1,0 +1,8 @@
+brew "cmake"
+brew "ninja"
+brew "meson"
+brew "pkgconf"
+brew "sdl2"
+brew "glslang"
+brew "molten-vk"
+brew "vulkan-loader"

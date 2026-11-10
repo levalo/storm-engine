@@ -2,8 +2,6 @@
 #include "core_impl.h"
 #include "debug-trap.h"
 
-#include <execution>
-
 #define INVALID_FA "Invalid function argument"
 #define BAD_FA "Bad function argument"
 #define MISSING_PARAMETER "Missing function parameter(s)"
@@ -2564,7 +2562,7 @@ DATA *COMPILER::BC_CallIntFunction(uint32_t func_code, DATA *&pVResult, uint32_t
         }
         pA = pV->GetAClass();
 
-        std::sort(std::execution::seq, std::begin(pA->attributes_), std::end(pA->attributes_),
+        std::sort(std::begin(pA->attributes_), std::end(pA->attributes_),
                   [](const std::unique_ptr<ATTRIBUTES> &lhs, const std::unique_ptr<ATTRIBUTES> &rhs) {
                       return strcmp(lhs->GetThisName(), rhs->GetThisName()) < 0;
                   });

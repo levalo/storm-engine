@@ -143,7 +143,18 @@ int main(int argc, char *argv[])
     mi_option_set(mi_option_verbose, 4);
 #endif
 
-    SDL_InitSubSystem(SDL_INIT_EVENTS | SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER);
+#ifdef __APPLE__
+    if (SDL_setenv("DXVK_WSI_DRIVER", "SDL2", 1) != 0)
+    {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Error", SDL_GetError(), nullptr);
+        return EXIT_FAILURE;
+    }
+#endif
+    if (SDL_InitSubSystem(SDL_INIT_EVENTS | SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0)
+    {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Error", SDL_GetError(), nullptr);
+        return EXIT_FAILURE;
+    }
 
     // Init diagnostics
     const auto lifecycleDiagnosticsGuard =

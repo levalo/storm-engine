@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.19.0)
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
+function(storm_force_load_apple_modules target)
+  foreach(module IN LISTS ARGN)
+    target_link_options(${target} PRIVATE "LINKER:-force_load,$<TARGET_FILE:${module}>")
+  endforeach()
+endfunction()
+
 # ##############################################################################
 # normalize specified booleans to be set to either True or False
 # ##############################################################################
@@ -197,6 +203,10 @@ macro(STORM_SETUP)
     message(FATAL_ERROR "[StormSetup] 'TYPE' is incorrect!")
   endif()
 
+  if(APPLE AND TARGET storm-dxvk)
+    add_dependencies("${_SETUP_TARGET_NAME}" storm-dxvk)
+  endif()
+
   if(_SETUP_HAS_TESTSUITE)
     set(test_target "${_SETUP_TARGET_NAME}-test")
 
@@ -219,7 +229,7 @@ macro(STORM_SETUP)
 
   # link storm modules to executable forcing unused symbols to be preserved
   if(${_SETUP_TYPE} STREQUAL "executable")
-    if(NOT WIN32)
+    if(NOT WIN32 AND NOT APPLE)
       list(APPEND target_link_flags "-Wl,--whole-archive")
     endif()
     list(REMOVE_DUPLICATES global_modules_list)
@@ -229,12 +239,14 @@ macro(STORM_SETUP)
         # TODO: make it portable? (at least for gcc it is --whole-archive)
         if (WIN32)
           list(APPEND target_link_flags "/WHOLEARCHIVE:${module}")
+        elseif(APPLE)
+          storm_force_load_apple_modules("${_SETUP_TARGET_NAME}" "${module}")
         else()
           list(APPEND target_link_flags "${CMAKE_BINARY_DIR}/lib/lib${module}.a")
         endif()
       endif()
     endforeach()
-    if(NOT WIN32)
+    if(NOT WIN32 AND NOT APPLE)
       list(APPEND target_link_flags "-Wl,--no-whole-archive")
     endif()
   endif()

@@ -12,7 +12,7 @@ set(SYSTEM_DEPS
     "dbghelp"
     "winhttp"
 )
-else()
+elseif(NOT APPLE)
 set(SYSTEM_DEPS "ffi")
 endif()
 
@@ -38,3 +38,13 @@ STORM_SETUP(
     # system
     ${SYSTEM_DEPS}
 )
+
+if(APPLE)
+    add_custom_command(TARGET engine POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:fmod>" "$<TARGET_FILE_DIR:engine>"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_SOURCE_DIR}/src/techniques" "$<TARGET_FILE_DIR:engine>/resource/techniques"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_SOURCE_DIR}/src/libs/shared_headers/include/shared" "$<TARGET_FILE_DIR:engine>/resource/shared"
+    )
+    set_property(TARGET engine APPEND PROPERTY BUILD_RPATH
+        "$<TARGET_FILE_DIR:engine>" "${STORM_DXVK_BINARY_DIR}/src/d3d9")
+endif()

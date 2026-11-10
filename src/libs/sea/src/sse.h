@@ -1,5 +1,7 @@
 #pragma once
 
+#include "storm_simd.h"
+
 // INTEL COMMENT:
 // This function simply gathers 4 floats and places them on a __m128 variable.
 static inline void SSE_GatherFourFloats(float *pf0, float *pf1, float *pf2, float *pf3, __m128 *pm128Result)

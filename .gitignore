@@ -4,3 +4,8 @@
 .vs
 .idea
 *.user
+
+/Corsairs_Ship_Pack/*
+!/Corsairs_Ship_Pack/Program
+
+/FMOD/

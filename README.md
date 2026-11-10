@@ -17,6 +17,16 @@ Game engine behind [Sea Dogs](https://en.wikipedia.org/wiki/Sea_Dogs_(video_game
 </p>
 
 ## Building the project
+### Native macOS / Apple Silicon port
+
+An experimental native ARM64 engine build, SIMD regression tests, and a native
+D3D9 graphics check are available. Corsairs_Ship_Pack currently stops at script
+compilation because it requires APIs from a modified engine not present in this
+source. See [macOS port instructions](docs/macos.md) for setup, validation
+commands, and compatibility status.
+
+### Windows
+
 You need to install [Conan](https://conan.io/downloads.html) and add it to the `%PATH%` environment variable. Also, make sure you have the following Visual Studio components installed:
 - C++ CMake Tools for Windows
 - C++ Clang Compiler for Windows
