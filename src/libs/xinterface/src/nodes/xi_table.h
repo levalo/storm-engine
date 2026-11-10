@@ -4,6 +4,8 @@
 #include "../xdefines.h"
 #include "xi_image.h"
 
+#include <utility>
+
 class CXI_TABLE;
 class XI_TableLineDescribe;
 
@@ -29,6 +31,24 @@ class XI_TableCellDescribe
         ~ImgDescribe()
         {
             STORM_DELETE(pImage);
+        }
+
+        ImgDescribe(const ImgDescribe &) = delete;
+        ImgDescribe &operator=(const ImgDescribe &) = delete;
+
+        ImgDescribe(ImgDescribe &&other) noexcept : pImage(std::exchange(other.pImage, nullptr)), offset(other.offset)
+        {
+        }
+
+        ImgDescribe &operator=(ImgDescribe &&other) noexcept
+        {
+            if (this != &other)
+            {
+                delete pImage;
+                pImage = std::exchange(other.pImage, nullptr);
+                offset = other.offset;
+            }
+            return *this;
         }
     };
 
@@ -133,9 +153,9 @@ class CXI_TABLE : public CINODE
     bool GetInternalNameList(std::vector<std::string> &aStr) override;
     void SetInternalName(std::string &sName) override;
 
-    void ScrollerChanged(float fRelativeScrollPos);
+    virtual void ScrollerChanged(float fRelativeScrollPos);
 
-    float GetLineStep() const
+    virtual float GetLineStep() const
     {
         if (m_nLineQuantity <= 0)
             return 0.f;
@@ -146,22 +166,22 @@ class CXI_TABLE : public CINODE
 
   protected:
     void LoadIni(INIFILE *ini1, const char *name1, INIFILE *ini2, const char *name2) override;
-    void UpdateBorders();
+    virtual void UpdateBorders();
     void WriteSquare(XI_ONETEX_VERTEX *pV, int32_t nImgID, uint32_t dwCol, int32_t nX, int32_t nY, int32_t nW, int32_t nH) const;
-    void UpdateTableCells();
-    int32_t GetLineByPoint(const FXYPOINT &pnt);
+    virtual void UpdateTableCells();
+    virtual int32_t GetLineByPoint(const FXYPOINT &pnt);
     int32_t GetColByX(int32_t x);
-    void SelectRow(int32_t nRowNum);
-    void SelectRow(int32_t nRowNum, int32_t nColNum);
-    void SelectLine(int32_t nLineNum);
+    virtual void SelectRow(int32_t nRowNum);
+    virtual void SelectRow(int32_t nRowNum, int32_t nColNum);
+    virtual void SelectLine(int32_t nLineNum);
     void SelectCol(int32_t nColNum);
     int32_t GetRowTop(int32_t nRow);
     int32_t GetColLeft(int32_t nCol);
-    void SetTopIndexForSelect(int32_t nSelIndex);
-    void UpdateSelectImage();
+    virtual void SetTopIndexForSelect(int32_t nSelIndex);
+    virtual void UpdateSelectImage();
     void UpdateLineQuantity();
     void SetTopIndex(int32_t nTopIndex);
-    void UpdateScroller() const;
+    virtual void UpdateScroller() const;
     void RecalculateLineHeights();
 
     bool m_bFirstFrame;

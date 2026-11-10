@@ -48,7 +48,7 @@ void XI_TableLineDescribe::DrawSpecColor(float fTop) const
         XI_NOTEX_VERTEX v[4];
         v[0].color = v[1].color = v[2].color = v[3].color = m_dwSpecColor;
         v[0].pos.z = v[1].pos.z = v[2].pos.z = v[3].pos.z = 1.f;
-        const auto fBottom = fTop + static_cast<float>(m_pTable->m_anRowsHeights[m_nRowIndex]);
+        const auto fBottom = fTop + static_cast<float>(GetLineHeight());
         const auto fLeft = static_cast<float>(m_pTable->m_rect.left);
         const auto fRight = static_cast<float>(m_pTable->m_rect.right);
         v[0].pos.x = fLeft;

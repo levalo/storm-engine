@@ -11,15 +11,22 @@ ATTRIBUTES::ATTRIBUTES(ATTRIBUTES &&other) noexcept
     : stringCodec_(other.stringCodec_), nameCode_(other.stringCodec_.Convert("root")), value_(std::move(other.value_)),
       attributes_(std::move(other.attributes_)), break_(other.break_)
 {
+    for (auto &attribute : attributes_)
+        attribute->parent_ = this;
 }
 
 ATTRIBUTES & ATTRIBUTES::operator=(ATTRIBUTES &&other) noexcept
 {
+    if (this == &other)
+        return *this;
+
     stringCodec_ = other.stringCodec_;
     // Do not update name code
     // nameCode_ = other.nameCode_;
     value_ = std::move(other.value_);
     attributes_ = std::move(other.attributes_);
+    for (auto &attribute : attributes_)
+        attribute->parent_ = this;
     // Do not update parent
     // parent_ = other.parent_;
     break_ = other.break_;

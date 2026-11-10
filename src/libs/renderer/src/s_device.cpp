@@ -10,6 +10,12 @@
 #include "fs.h"
 #include "debug-trap.h"
 #include "string_compare.hpp"
+#include "raw_texture.h"
+
+namespace
+{
+constexpr char kDefaultProgressTexture[] = "Loading\\progress.tga";
+}
 
 #include <algorithm>
 #include <SDL_timer.h>
@@ -211,9 +217,186 @@ uint32_t MakeShotToFile(VS_STACK *stack)
     return IFUNCRESULT_OK;
 }
 
+namespace
+{
+ATTRIBUTES *RenderAttributes()
+{
+    auto *pScriptRender = static_cast<VDATA *>(core.GetScriptVariable("Render"));
+    return pScriptRender ? pScriptRender->GetAClass() : nullptr;
+}
+
+DX9RENDER *Renderer()
+{
+    return static_cast<DX9RENDER *>(core.GetService("dx9render"));
+}
+
+// Persists an engine.ini value (nullptr section = root) and mirrors it into Render.<attribute>.
+void PersistSetting(const char *section, const char *key, int32_t value, const char *attribute)
+{
+    if (auto ini = fio->OpenIniFile(core.EngineIniFileName()))
+    {
+        ini->WriteLong(section, key, value);
+        ini->Flush();
+    }
+    if (auto *pARender = RenderAttributes(); pARender && attribute)
+        pARender->SetAttributeUseDword(attribute, value);
+}
+
+uint32_t ApplyVideoMode(VS_STACK *stack)
+{
+    const int32_t vsync = stack->Pop()->GetInt() != 0;
+    const int32_t msaa = stack->Pop()->GetInt();
+    const int32_t fullScreen = stack->Pop()->GetInt() != 0;
+    const int32_t height = stack->Pop()->GetInt();
+    const int32_t width = stack->Pop()->GetInt();
+    // takes effect on the next start: the live screen_x/screen_y attributes keep describing the current device
+    PersistSetting(nullptr, "screen_x", width, "videoW");
+    PersistSetting(nullptr, "screen_y", height, "videoH");
+    PersistSetting(nullptr, "full_screen", fullScreen, "videoFull");
+    PersistSetting(nullptr, "msaa", msaa, "videoMsaa");
+    PersistSetting(nullptr, "vsync", vsync, "videoVsync");
+    return IFUNCRESULT_OK;
+}
+
+uint32_t SetFpsOptions(VS_STACK *stack)
+{
+    const int32_t maxFps = std::max(stack->Pop()->GetInt(), 0);
+    const int32_t showFps = stack->Pop()->GetInt() != 0;
+    PersistSetting(nullptr, "show_fps", showFps, "show_fps");
+    PersistSetting(nullptr, "max_fps", maxFps, "max_fps");
+    if (auto *renderer = Renderer())
+        renderer->SetShowFps(showFps != 0);
+    core.SetMaxFps(static_cast<uint32_t>(maxFps));
+    return IFUNCRESULT_OK;
+}
+
+uint32_t SetProgressAnimation(VS_STACK *stack)
+{
+    const char *texture = stack->Pop()->GetString();
+    bool ok = texture && texture[0];
+    if (ok)
+    {
+        if (auto ini = fio->OpenIniFile(core.EngineIniFileName()))
+        {
+            ini->WriteString("ProgressImage", "Texture", texture);
+            ini->Flush();
+        }
+        if (auto *pARender = RenderAttributes())
+            pARender->SetAttribute("progressAnim", texture);
+        if (auto *renderer = Renderer())
+            renderer->SetProgressTextureName(texture);
+    }
+    stack->Push()->Set(ok ? 1 : 0);
+    return IFUNCRESULT_OK;
+}
+
+uint32_t SetInterfaceTheme(VS_STACK *stack)
+{
+    const int32_t blue = stack->Pop()->GetInt() != 0;
+    PersistSetting("Interface", "BlueTheme", blue, "blueTheme");
+    if (auto *renderer = Renderer())
+        renderer->SetBlueTheme(blue != 0);
+    stack->Push()->Set(1);
+    return IFUNCRESULT_OK;
+}
+
+template <const char *Section, const char *Key, const char *Attribute, bool Bool>
+uint32_t SetIntSetting(VS_STACK *stack)
+{
+    int32_t value = stack->Pop()->GetInt();
+    if constexpr (Bool)
+        value = value != 0;
+    else
+        value = std::max(value, 0);
+    PersistSetting(Section[0] ? Section : nullptr, Key, value, Attribute);
+    return IFUNCRESULT_OK;
+}
+
+constexpr char kRoot[] = "";
+constexpr char kInterface[] = "Interface";
+constexpr char kTexture[] = "Texture";
+constexpr char kGeometry[] = "Geometry";
+constexpr char kCache[] = "Cache";
+constexpr char kSky[] = "Sky";
+constexpr char kScript[] = "script";
+constexpr char kShadow[] = "Shadow";
+constexpr char kShip[] = "Ship";
+constexpr char kLetterbox[] = "Letterbox";
+constexpr char kRetainMB[] = "RetainMB";
+constexpr char kWarmAssets[] = "WarmAssets";
+constexpr char kWarmTexturesMB[] = "WarmTexturesMB";
+constexpr char kUseLargeBackBuffer[] = "UseLargeBackBuffer";
+constexpr char kPinTextures[] = "PinTextures";
+constexpr char kCacheMode[] = "cache_mode";
+constexpr char kEnable[] = "Enable";
+constexpr char kFlareMode[] = "FlareMode";
+constexpr char kAttrLetterbox[] = "letterbox";
+constexpr char kAttrRetainMB[] = "retainMB";
+constexpr char kAttrGeoRetainMB[] = "geoRetainMB";
+constexpr char kAttrWarmAssets[] = "warmAssets";
+constexpr char kAttrWarmTexturesMB[] = "warmTexturesMB";
+constexpr char kAttrLargeBackBuffer[] = "largeBackBuffer";
+constexpr char kAttrPinTextures[] = "pinTextures";
+constexpr char kAttrScriptCacheMode[] = "scriptCacheMode";
+constexpr char kAttrShadowMode[] = "shadowMode";
+constexpr char kAttrFlareMode[] = "flareMode";
+
+struct SettingNative
+{
+    const char *name;
+    uint32_t (*func)(VS_STACK *);
+};
+
+constexpr SettingNative kSettingNatives[] = {
+    {"SetLetterbox", SetIntSetting<kInterface, kLetterbox, kAttrLetterbox, true>},
+    {"SetRetainMB", SetIntSetting<kTexture, kRetainMB, kAttrRetainMB, false>},
+    {"SetGeometryRetainMB", SetIntSetting<kGeometry, kRetainMB, kAttrGeoRetainMB, false>},
+    {"SetWarmAssets", SetIntSetting<kCache, kWarmAssets, kAttrWarmAssets, true>},
+    {"SetWarmTexturesMB", SetIntSetting<kCache, kWarmTexturesMB, kAttrWarmTexturesMB, false>},
+    {"SetLargeBackBuffer", SetIntSetting<kRoot, kUseLargeBackBuffer, kAttrLargeBackBuffer, true>},
+    {"SetPinTextures", SetIntSetting<kSky, kPinTextures, kAttrPinTextures, true>},
+    {"SetScriptCache", SetIntSetting<kScript, kCacheMode, kAttrScriptCacheMode, false>},
+    {"SetShadowMode", SetIntSetting<kShadow, kEnable, kAttrShadowMode, false>},
+    {"SetFlareMode", SetIntSetting<kShip, kFlareMode, kAttrFlareMode, false>},
+};
+} // namespace
+
 bool DX9RENDER_SCRIPT_LIBRIARY::Init()
 {
     IFUNCINFO sIFuncInfo;
+
+    sIFuncInfo.nArguments = 5;
+    sIFuncInfo.pFuncName = "ApplyVideoMode";
+    sIFuncInfo.pReturnValueName = "void";
+    sIFuncInfo.pFuncAddress = ApplyVideoMode;
+    core.SetScriptFunction(&sIFuncInfo);
+
+    sIFuncInfo.nArguments = 2;
+    sIFuncInfo.pFuncName = "SetFpsOptions";
+    sIFuncInfo.pReturnValueName = "void";
+    sIFuncInfo.pFuncAddress = SetFpsOptions;
+    core.SetScriptFunction(&sIFuncInfo);
+
+    sIFuncInfo.nArguments = 1;
+    sIFuncInfo.pFuncName = "SetProgressAnimation";
+    sIFuncInfo.pReturnValueName = "int";
+    sIFuncInfo.pFuncAddress = SetProgressAnimation;
+    core.SetScriptFunction(&sIFuncInfo);
+
+    sIFuncInfo.nArguments = 1;
+    sIFuncInfo.pFuncName = "SetInterfaceTheme";
+    sIFuncInfo.pReturnValueName = "int";
+    sIFuncInfo.pFuncAddress = SetInterfaceTheme;
+    core.SetScriptFunction(&sIFuncInfo);
+
+    for (const auto &native : kSettingNatives)
+    {
+        sIFuncInfo.nArguments = 1;
+        sIFuncInfo.pFuncName = native.name;
+        sIFuncInfo.pReturnValueName = "void";
+        sIFuncInfo.pFuncAddress = native.func;
+        core.SetScriptFunction(&sIFuncInfo);
+    }
 
     sIFuncInfo.nArguments = 2;
     sIFuncInfo.pFuncName = "SetTexturePath";
@@ -626,6 +809,9 @@ bool DX9RENDER::Init()
         if (progressFramesCountX > 64)
             progressFramesCountX = 64;
         progressFramesCountY = static_cast<int32_t>(ini->GetFloat("ProgressImage", "VerticalFramesCount", 8));
+        ini->ReadString("ProgressImage", "Texture", str, sizeof(str), kDefaultProgressTexture);
+        progressTextureName = str[0] ? str : kDefaultProgressTexture;
+        bBlueTheme = ini->GetInt("Interface", "BlueTheme", 0) != 0;
         if (progressFramesCountY < 1)
             progressFramesCountY = 1;
         if (progressFramesCountY > 64)
@@ -638,6 +824,36 @@ bool DX9RENDER::Init()
         pARender->SetAttributeUseDword("full_screen", !bWindow);
         pARender->SetAttributeUseDword("screen_x", screen_size.x);
         pARender->SetAttributeUseDword("screen_y", screen_size.y);
+
+        // settings of the options menu; video* are the values that will apply on the next start
+        const int32_t iniMsaa = ini->GetInt(nullptr, "msaa", 0);
+        const int32_t iniVsync = ini->GetInt(nullptr, "vsync", 0) != 0;
+        pARender->SetAttributeUseDword("videoW", screen_size.x);
+        pARender->SetAttributeUseDword("videoH", screen_size.y);
+        pARender->SetAttributeUseDword("videoFull", !bWindow);
+        pARender->SetAttributeUseDword("videoMsaa", iniMsaa);
+        pARender->SetAttributeUseDword("videoVsync", iniVsync);
+        pARender->SetAttributeUseDword("msaa", iniMsaa);
+        pARender->SetAttributeUseDword("vsync", iniVsync);
+        pARender->SetAttributeUseDword("show_fps", bShowFps);
+        pARender->SetAttributeUseDword("max_fps", std::max(ini->GetInt(nullptr, "max_fps", 0), 0));
+        pARender->SetAttributeUseDword("letterbox", ini->GetInt("Interface", "Letterbox", 1) != 0);
+        pARender->SetAttributeUseDword("blueTheme", bBlueTheme);
+        pARender->SetAttributeUseDword("retainMB", std::max(ini->GetInt("Texture", "RetainMB", 0), 0));
+        pARender->SetAttributeUseDword("geoRetainMB", std::max(ini->GetInt("Geometry", "RetainMB", 0), 0));
+        pARender->SetAttribute("progressAnim", progressTextureName.c_str());
+
+        const auto publishBoot = [&](const char *attribute, int32_t value) {
+            pARender->SetAttributeUseDword(attribute, value);
+            pARender->SetAttributeUseDword((std::string(attribute) + "Boot").c_str(), value);
+        };
+        publishBoot("warmAssets", ini->GetInt("Cache", "WarmAssets", 0) != 0);
+        publishBoot("warmTexturesMB", std::max(ini->GetInt("Cache", "WarmTexturesMB", 0), 0));
+        publishBoot("pinTextures", ini->GetInt("Sky", "PinTextures", 0) != 0);
+        publishBoot("scriptCacheMode", std::max(ini->GetInt("script", "cache_mode", 0), 0));
+        publishBoot("shadowMode", std::clamp(ini->GetInt("Shadow", "Enable", 2), 0, 2));
+        publishBoot("flareMode", std::clamp(ini->GetInt("Ship", "FlareMode", 1), 0, 1));
+        publishBoot("largeBackBuffer", bUseLargeBackBuffer);
     }
 
     pDropConveyorVBuffer = nullptr;
@@ -1347,6 +1563,8 @@ int32_t DX9RENDER::TextureCreate(const char *fname)
     if (!bLoadTextureEnabled)
         return -1;
 
+    fname = ResolveThemedTextureName(fname);
+
     for (int32_t i = 3; i >= -1; i--)
     {
         char _fname[256];
@@ -1438,6 +1656,50 @@ int32_t DX9RENDER::TextureCreate(UINT width, UINT height, UINT levels, uint32_t 
     Textures[t].loaded = true;
 
     return t;
+}
+
+const char *DX9RENDER::ResolveThemedTextureName(const char *fname)
+{
+    if (!bBlueTheme)
+        return fname;
+
+    std::string name = fname;
+    std::string lower = name;
+    std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::ranges::replace(lower, '/', '\\');
+    if (!starts_with(lower, "interfaces\\") && !starts_with(lower, "resource\\textures\\interfaces\\"))
+        return fname;
+
+    auto it = blueTextureNames.find(lower);
+    if (it == blueTextureNames.end())
+    {
+        // "<stem>_blue<ext>" next to the original, with or without the .tx suffix
+        std::string stem = name, txSuffix;
+        if (ends_with(lower, ".tx"))
+        {
+            stem.resize(stem.size() - 3);
+            txSuffix = ".tx";
+        }
+        const auto slash = stem.find_last_of("\\/");
+        const auto dot = stem.find_last_of('.');
+        std::string blue;
+        if (dot != std::string::npos && (slash == std::string::npos || dot > slash))
+            blue = stem.substr(0, dot) + "_blue" + stem.substr(dot);
+        else
+            blue = stem + "_blue";
+
+        const bool hasPrefix = starts_with(lower, "resource\\textures\\");
+        const auto file = (hasPrefix ? "" : "resource\\textures\\") + blue;
+        const bool exists =
+            fio->_FileOrDirectoryExists((file + ".tx").c_str()) || fio->_FileOrDirectoryExists(file.c_str());
+        it = blueTextureNames.emplace(lower, exists ? blue + txSuffix : std::string()).first;
+    }
+    return it->second.empty() ? fname : it->second.c_str();
+}
+
+void DX9RENDER::SetProgressTextureName(const std::string &name)
+{
+    progressTextureName = name;
 }
 
 bool DX9RENDER::TextureIncReference(int32_t texid)
@@ -1803,22 +2065,18 @@ bool DX9RENDER::TextureLoadUsingD3DX(const char* path, int32_t t)
     }
 
 #else
-    auto extension = std::filesystem::u8path(path).extension().string();
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (extension != ".jpg" && extension != ".jpeg")
-    {
-        core.Trace("Unsupported raw texture format: %s", path);
-        return false;
-    }
     IDirect3DTexture9 *pTex = nullptr;
+    uint32_t rawSize = 0;
     try
     {
-        pTex = storm::screenshot::createTexture(d3d9, storm::screenshot::loadJpeg(std::filesystem::u8path(path)));
+        const auto image = storm::raw_texture::load(std::filesystem::u8path(path));
+        for (const auto &level : image.levels)
+            rawSize += static_cast<uint32_t>(level.data.size());
+        pTex = storm::raw_texture::createTexture(d3d9, image);
     }
     catch (const std::exception &error)
     {
-        core.Trace("Unable to load rank screenshot '%s': %s", path, error.what());
+        core.Trace("Unable to load raw texture '%s': %s", path, error.what());
         return false;
     }
 #endif
@@ -1835,7 +2093,11 @@ bool DX9RENDER::TextureLoadUsingD3DX(const char* path, int32_t t)
     Textures[t].ref = 1;
     Textures[t].d3dtex = pTex;
     Textures[t].isCubeMap = false;
+#ifdef _WIN32
     Textures[t].dwSize = desc.Height * desc.Width * 4;
+#else
+    Textures[t].dwSize = rawSize;
+#endif
     Textures[t].loaded = true;
 
     return true;
@@ -4245,7 +4507,13 @@ void DX9RENDER::StartProgressView()
         // Loading the texture
         loadFrame = 0;
         isInPViewProcess = true;
-        const int32_t t = TextureCreate("Loading\\progress.tga");
+        const auto name = progressTextureName.empty() ? std::string(kDefaultProgressTexture) : progressTextureName;
+        int32_t t = TextureCreate(name.c_str());
+        if (t < 0 && name != kDefaultProgressTexture)
+        {
+            core.Trace("Progress texture '%s' not found, using default", name.c_str());
+            t = TextureCreate(kDefaultProgressTexture);
+        }
         isInPViewProcess = false;
         if (t < 0)
         {

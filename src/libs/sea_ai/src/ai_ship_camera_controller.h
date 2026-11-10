@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cannon_fire_input.h"
+
 class AIShip;
 
 class AIShipCameraController
@@ -17,6 +19,8 @@ class AIShipCameraController
 
     AIShip *pOurAIShip;
     ATTRIBUTES *pACrosshair;
+    CannonFireInput fireInput;
+    bool fireRequested = false;
 
     bool isCameraOutside() const
     {

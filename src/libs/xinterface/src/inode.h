@@ -8,6 +8,8 @@
 #include "vma.hpp"
 #include "vx_service.h"
 
+#include <optional>
+
 class CXI_ToolTip;
 
 #define MOUSE_LBUTTON 0
@@ -58,6 +60,7 @@ class CXI_ToolTip;
 #define NODETYPE_TABLE 35
 #define NODETYPE_TABSECTION 36
 #define NODETYPE_BORDER 37
+#define NODETYPE_RIBBON 38
 
 #define INTERFACE_CONTROL_RIGHT "IRight"
 #define INTERFACE_CONTROL_LEFT "ILeft"
@@ -168,6 +171,8 @@ class CINODE
     };
 
   public:
+    std::optional<XYRECT> m_clipRect;
+
     CINODE();
     virtual ~CINODE();
     virtual void Draw(bool bSelected, uint32_t Delta_Time) = 0;

@@ -115,6 +115,15 @@ class CoreImpl final : public CorePrivate
 
     void stopFrameProcessing() override;
 
+    void SetMaxFps(uint32_t fps) override
+    {
+        maxFps_ = fps;
+    }
+    [[nodiscard]] uint32_t GetMaxFps() const override
+    {
+        return maxFps_;
+    }
+
     // Entity management
     void AddToLayer(layer_index_t index, entid_t id, priority_t priority) override;
     void EraseEntity(entid_t entity) override;
@@ -154,6 +163,8 @@ private:
     storm::ENGINE_VERSION targetVersion_ = storm::ENGINE_VERSION::LATEST;
 
     bool stopFrameProcessing_ = false;
+
+    uint32_t maxFps_ = 0;
 
     bool bAppActive{};
     bool Memory_Leak_flag; // true if core detected memory leak

@@ -4,6 +4,7 @@
 #include <cassert>
 #include <limits>
 #include <ranges>
+#include <string>
 #include <type_traits>
 
 #include "string_compare.hpp"
@@ -122,7 +123,7 @@ entid_t EntityManager::CreateEntity(const char *name, ATTRIBUTES *attr)
     }
     if (pClass == nullptr)
     {
-        throw std::runtime_error("invalid entity name");
+        throw std::runtime_error(std::string("invalid entity name: ") + name);
     }
 
     // Create entity

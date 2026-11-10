@@ -4,6 +4,15 @@
 #include "s_import_func.h"
 #include "sail.h"
 #include "v_s_stack.h"
+#include "dx9render.h"
+#include "model.h"
+#include "shared/messages.h"
+#include "string_compare.hpp"
+
+#include <array>
+#include <optional>
+#include <string>
+#include <unordered_map>
 
 extern float g_fSailHoleDepend;
 // extern float GetSailSpeed(int holeQ,int holeMax,float maxSpeed,float fSailHoleDepend);
@@ -267,9 +276,109 @@ uint32_t _DeleteOneSailHole(VS_STACK *pS)
     return IFUNCRESULT_OK;
 }
 
+uint32_t _GetSailSpeed(VS_STACK *pS)
+{
+    const float fSailHoleDepend = static_cast<VDATA *>(pS->Pop())->GetFloat();
+    const float fMaxSpeed = static_cast<VDATA *>(pS->Pop())->GetFloat();
+    const int32_t nHoleMax = static_cast<VDATA *>(pS->Pop())->GetInt();
+    const int32_t nHoleQ = static_cast<VDATA *>(pS->Pop())->GetInt();
+    auto *pVR = static_cast<VDATA *>(pS->Push());
+    if (!pVR)
+        return IFUNCRESULT_FAILED;
+    pVR->Set(GetSailSpeed(nHoleQ, nHoleMax, fMaxSpeed, fSailHoleDepend));
+    return IFUNCRESULT_OK;
+}
+
+namespace
+{
+// Union of all hierarchy node boxes, same as SHIP::CalcRealBoxsize, for a model that is not in the scene.
+std::optional<std::array<float, 3>> CalcModelBox(const std::string &model)
+{
+    const auto modelId = core.CreateEntity("MODELR");
+    if (!modelId)
+        return std::nullopt;
+
+    auto *rs = static_cast<VDX9RENDER *>(core.GetService("dx9render"));
+    if (rs)
+        rs->SetLoadTextureEnable(false);
+    const bool loaded = core.Send_Message(modelId, "ls", MSG_MODEL_LOAD_GEO, model.c_str()) != 0;
+    if (rs)
+        rs->SetLoadTextureEnable(true);
+
+    // a failed load erases the entity itself
+    auto *pModel = loaded ? static_cast<MODEL *>(core.GetEntityPointer(modelId)) : nullptr;
+    if (!pModel)
+        return std::nullopt;
+
+    float x1 = 1e+8f, x2 = -1e+8f, y1 = 1e+8f, y2 = -1e+8f, z1 = 1e+8f, z2 = -1e+8f;
+    GEOS::INFO ginfo;
+    for (int32_t i = 0;; i++)
+    {
+        NODE *pN = pModel->GetNode(i);
+        if (!pN)
+            break;
+        pN->geo->GetInfo(ginfo);
+        const CVECTOR vBC = pN->glob_mtx.Pos() + CVECTOR(ginfo.boxcenter.x, ginfo.boxcenter.y, ginfo.boxcenter.z);
+        const CVECTOR vBS = CVECTOR(ginfo.boxsize.x, ginfo.boxsize.y, ginfo.boxsize.z) / 2.0f;
+        x1 = std::min(x1, vBC.x - vBS.x);
+        x2 = std::max(x2, vBC.x + vBS.x);
+        y1 = std::min(y1, vBC.y - vBS.y);
+        y2 = std::max(y2, vBC.y + vBS.y);
+        z1 = std::min(z1, vBC.z - vBS.z);
+        z2 = std::max(z2, vBC.z + vBS.z);
+    }
+    core.EraseEntity(modelId);
+    if (x1 > x2)
+        return std::nullopt;
+    return std::array<float, 3>{x2 - x1, y2 - y1, z2 - z1};
+}
+} // namespace
+
+uint32_t _GetShipModelBox(VS_STACK *pS)
+{
+    static std::unordered_map<std::string, std::optional<std::array<float, 3>>> cache;
+
+    const int32_t iAxis = static_cast<VDATA *>(pS->Pop())->GetInt();
+    // copy before Push(): the popped slot is reused for the result
+    const char *model = static_cast<VDATA *>(pS->Pop())->GetString();
+    std::string key = model ? model : "";
+    auto *pVR = static_cast<VDATA *>(pS->Push());
+    if (!pVR)
+        return IFUNCRESULT_FAILED;
+
+    for (auto &c : key)
+        c = c == '/' ? '\\' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+
+    auto it = cache.find(key);
+    if (it == cache.end())
+    {
+        it = cache.emplace(key, key.empty() ? std::nullopt : CalcModelBox(key)).first;
+        if (!it->second)
+            core.Trace("GetShipModelBox: unable to load model '%s'", key.c_str());
+    }
+
+    float result = 0.0f;
+    if (it->second && iAxis >= 0 && iAxis < 3)
+        result = (*it->second)[iAxis];
+    pVR->Set(result);
+    return IFUNCRESULT_OK;
+}
+
 bool SCRIPT_RIGGING_FILES::Init()
 {
     IFUNCINFO sIFuncInfo;
+
+    sIFuncInfo.nArguments = 4;
+    sIFuncInfo.pFuncName = "GetSailSpeed";
+    sIFuncInfo.pReturnValueName = "float";
+    sIFuncInfo.pFuncAddress = _GetSailSpeed;
+    core.SetScriptFunction(&sIFuncInfo);
+
+    sIFuncInfo.nArguments = 2;
+    sIFuncInfo.pFuncName = "GetShipModelBox";
+    sIFuncInfo.pReturnValueName = "float";
+    sIFuncInfo.pFuncAddress = _GetShipModelBox;
+    core.SetScriptFunction(&sIFuncInfo);
 
     sIFuncInfo.nArguments = 3;
     sIFuncInfo.pFuncName = "funcGetSailSpeed";

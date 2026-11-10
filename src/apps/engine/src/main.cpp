@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <thread>
 
 #include <SDL2/SDL.h>
@@ -197,7 +198,7 @@ int main(int argc, char *argv[])
 
     if (ini)
     {
-        dwMaxFPS = static_cast<uint32_t>(ini->GetInt(nullptr, "max_fps", 0));
+        dwMaxFPS = static_cast<uint32_t>(std::max(ini->GetInt(nullptr, "max_fps", 0), 0));
         auto bDebugWindow = ini->GetInt(nullptr, "DebugWindow", 0) == 1;
         auto bAcceleration = ini->GetInt(nullptr, "Acceleration", 0) == 1;
         if (ini->GetInt(nullptr, "logs", 1) == 0) // disable logging
@@ -240,6 +241,8 @@ int main(int argc, char *argv[])
     // Init core
     core_private->InitBase();
 
+    core.SetMaxFps(dwMaxFPS);
+
     // Message loop
     auto dwOldTime = SDL_GetTicks();
 
@@ -251,9 +254,9 @@ int main(int argc, char *argv[])
 
         if (bActive || run_in_background)
         {
-            if (dwMaxFPS)
+            if (const auto maxFps = core.GetMaxFps())
             {
-                const auto dwMS = 1000u / dwMaxFPS;
+                const auto dwMS = 1000u / maxFps;
                 const auto dwNewTime = SDL_GetTicks();
                 if (dwNewTime - dwOldTime < dwMS)
                     continue;

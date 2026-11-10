@@ -43,7 +43,6 @@ class SHIP_CAMERA : public COMMON_CAMERA
     bool Init() override;
     void SetDevices();
     void Execute(uint32_t dwDeltaTime);
-    void Realize(uint32_t dwDeltaTime) const;
 
     void ProcessStage(Stage stage, uint32_t delta) override
     {
@@ -51,9 +50,6 @@ class SHIP_CAMERA : public COMMON_CAMERA
         {
         case Stage::execute:
             Execute(delta);
-            break;
-        case Stage::realize:
-            Realize(delta);
             break;
         default: ;
         }

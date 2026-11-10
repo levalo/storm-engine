@@ -137,16 +137,24 @@ bool COMPILER::BC_ProcessExpression(DATA *value)
 }
 
 // logical
-void COMPILER::BC_ProcessExpression_L0(DATA *value)
+void COMPILER::BC_ProcessExpression_L0(DATA *value, bool bSkip)
 {
     int32_t lRes;
     DATA value2;
     value2.SetVCompiler(this);
 
-    BC_ProcessExpression_L1(value);
+    BC_ProcessExpression_L1(value, bSkip);
     while (TokenIs(OP_BOOL_AND) || TokenIs(OP_BOOL_OR))
     {
         const auto op = TokenType();
+        if (bSkip)
+        {
+            while (BC_TokenGet() == DEBUG_LINE_CODE)
+            {
+            }
+            BC_ProcessExpression_L1(&value2, true);
+            continue;
+        }
         switch (op)
         {
         case SQUARE_CLOSE_BRACKET:
@@ -410,7 +418,7 @@ void COMPILER::BC_ProcessExpression_L6(DATA *value, bool bSkip)
         while (BC_TokenGet() == DEBUG_LINE_CODE)
         {
         }
-        BC_ProcessExpression_L1(value, bSkip);
+        BC_ProcessExpression_L0(value, bSkip);
         if (!TokenIs(CLOSE_BRACKET))
             SetError("No matching ')' in expression");
         while (BC_TokenGet() == DEBUG_LINE_CODE)
@@ -1220,7 +1228,8 @@ bool COMPILER::CompileExpression_L6(SEGMENT_DESC &Segment)
     if (Token.GetType() == OPEN_BRACKET)
     {
         CompileAuxiliaryTokens(Segment);
-        if (!CompileExpression_L1(Segment))
+        // Logical operators are allowed inside brackets, e.g. bool b = (x && y);
+        if (!CompileExpression_L0(Segment))
         {
             SetError(ERR_INVALID_EXPRESSION);
             return false;

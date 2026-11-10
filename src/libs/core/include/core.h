@@ -113,6 +113,10 @@ class Core
 
     virtual void stopFrameProcessing() = 0;
 
+    // frame rate cap of the main loop, 0 = unlimited
+    virtual void SetMaxFps(uint32_t fps) = 0;
+    [[nodiscard]] virtual uint32_t GetMaxFps() const = 0;
+
     // Entity management
     virtual void AddToLayer(layer_index_t index, entid_t id, priority_t priority) = 0;
     virtual void EraseEntity(entid_t entity) = 0;

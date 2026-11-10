@@ -172,7 +172,7 @@ class COMPILER : public VIRTUAL_COMPILER
     S_TOKEN_TYPE SkipAuxiliaryTokens();
 
     bool BC_ProcessExpression(DATA *value);
-    void BC_ProcessExpression_L0(DATA *value);
+    void BC_ProcessExpression_L0(DATA *value, bool bSkip = false);
     void BC_ProcessExpression_L1(DATA *value, bool bSkip = false);
     void BC_ProcessExpression_L2(DATA *value, bool bSkip = false);
     void BC_ProcessExpression_L3(DATA *value, bool bSkip = false);

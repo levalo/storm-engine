@@ -27,7 +27,7 @@ unverified; do not assume binaries built on the verification host will run there
 | Existing interface parser | 20 assertions in 2 cases passed |
 | Game staging | 3 Python tests passed |
 | Native D3D9 | Triangle pixels verified by readback; 120 frames presented |
-| Corsairs_Ship_Pack | Engine starts; script compilation blocked by API mismatch |
+| Corsairs_Ship_Pack | Gameplay reached; controls list, scrolling and key remapping verified manually |
 
 The engine's SSE math and sea-normal helpers use sse2neon on ARM64 and retain
 native SSE on x86. Regression tests exercise rounding, invalid float conversions,
@@ -99,6 +99,16 @@ Logs and saves use the engine's SDL preference directory, normally
 `~/Library/Application Support/Akella/Sea Dogs`. Consult `Logs/error.log` for
 script compilation diagnostics.
 
+Deck-view cannon firing supports the mod's hold/release control: aim through
+a loaded broadside, hold the mapped `Ship_Fire` key, then release to fire.
+This uses the current key binding, not a hard-coded Space or mouse button.
+Scripts that already fire on press do not fire again on release. Leaving deck
+view, pausing, or losing the control cancels a pending shot. The existing
+target-relation event still handles firing at friendly or neutral ships.
+Third-person fire retains automatic enemy targeting; it does not fire into
+empty water or at friendly ships. Regression tests cover the input lifecycle;
+the complete friendly-target shot still requires in-game verification.
+
 `MakeShotToFile(path, width, height)` is now implemented and registered with
 three script arguments. It queues a backbuffer capture after rendering ends
 and before presentation, including a resolve for multisampled backbuffers.
@@ -114,9 +124,81 @@ guarantee a file was written: capture, resize, and filesystem failures are
 reported through the engine log, including the requested filename.
 The existing timestamped screenshot hotkey is unchanged.
 
-Raw JPEG texture loading is also implemented on macOS/Linux so the rank
-gallery can use the generated images, rather than only writing them.
+Raw (non-`.tx`) texture loading is implemented on macOS/Linux. It is used when
+`<name>.tx` is missing but `<name>` exists. DDS files with DXT1/DXT3/DXT5,
+A8R8G8B8/X8R8G8B8, R5G6B5, A1R5G5B5/X1R5G5B5 and A4R4G4B4 data are uploaded
+with all their mip levels. 24-bit RGB DDS is expanded to X8R8G8B8. JPEG, PNG,
+TGA and BMP are decoded to A8R8G8B8. Cube and volume DDS textures are not
+supported. The loader also lets the rank gallery use the generated images,
+rather than only writing them.
 Original game scripts and the rank-gallery feature have not been disabled.
+
+The mod's `RIBBON` interface node is implemented natively, using the existing
+table cell renderer and script data format rather than replacing it with a
+`TABLE` alias. It supports:
+
+- Continuous, eased mouse-wheel scrolling under the pointer, without changing
+  the selected row; keyboard navigation keeps selection visible.
+- Scrollbar dragging and buttons, with positions mapped to the content range.
+- Fixed headers, variable row heights, cell images, column selection, and the
+  existing table update, hit-test, click, selection and activation commands.
+- GPU scissor clipping of partial rows, scaled to the current viewport.
+- Script `top`/`select` attributes and the `RibbonTopChange(node, top)` event.
+- Repeated `slotnodes` groups: save thumbnails, captions and achievement bars
+  move with the partially visible rows and share their rendering/input clip.
+- Repeated `rownodes = #height,node,...` groups, used by Graphics settings:
+  existing sliders, labels and buttons form a scrollable container without
+  script table rows. Heights include empty spacer rows; controls retain their
+  within-row offsets and share the container's drawing and input clip.
+  Wheel/trackpad input, scrollbar dragging and scrollbar step commands use the
+  full content range instead of treating this mode as an empty table.
+
+Controls tabs, key symbols, scrolling and key reassignment were verified in
+the native game. Automated tests cover scroll bounds, fractional positions,
+hit testing, fixed headers, changing data and slot-node movement. A separate
+native GPU check verifies clipped pixels and restoration of nested scissor
+state. These checks do not establish that every mod interface is fully
+compatible.
+
+The third-person ship camera only updates the view during its execute stage.
+Its old debug sphere and translucent camera-collision ellipsoid are not rendered:
+the mod schedules the camera in both sea and interface render layers, which
+previously made these overlays cover the ship and tint the scene. The camera's
+movement and collision calculations are unchanged.
+
+Attribute tree moves now repair each direct child's parent link. This also
+fixes nested `CopyAttributes` calls used by global-map encounter generation:
+previously descendants could retain parent pointers to destroyed temporary
+copies, crashing `WorldMap::AttributeChanged` when it walked their ancestry.
+The destination subtree keeps its name and parent, and descendant addresses
+remain stable. Core and world-map tests exercise copied encounter data after
+the source has been destroyed.
+
+The mod's sea initialization also requires the `SPRITE_FX` entity. It is now
+registered natively, with `MSG_SPRITEFX_PLAY = 30173` (`"lsffff"`: effect name,
+world X/Y/Z, scale), so creating it no longer throws `invalid entity name`.
+Unknown-entity exceptions now include the requested class name.
+
+`SPRITE_FX` reads `RESOURCE/INI/sprite_fx.ini` on creation and supports:
+
+- Single or multiple textures, row-major atlas frames, frame timing, looping,
+  delayed starts, fade-in and fade-out (a default 30% tail for one-shot effects).
+- Camera-facing billboards and horizontal world-space quads, random size and
+  angle, world offsets, tint, and scale (`0` or `1` preserves the base size).
+- Nested composite layers with cumulative offsets/delays, up to eight levels.
+  Missing layers, cycles and invalid values are reported rather than ignored.
+- The six `sprite_fx_add`, `sprite_fx_alpha`, `sprite_fx_glow` techniques and
+  their `_top` variants. Effects never write depth; `_top` bypasses depth tests.
+  Glow adds a brightness-based pass to the alpha-blended image.
+
+Textures are loaded on first playback and released when the sea entity is
+deleted. A failed effect request returns `0` and logs the effect name and
+reason; successful requests return `1`. No game scripts or effects are disabled.
+The supplied hull-hit and shockwave atlases were exercised in a 120-frame native
+engine run. The supplied `glow_white` definition references
+`effects/exp_glow_white.dds`, which is absent from the provided assets; attempting
+to play it reports a missing-texture diagnostic rather than fabricating a
+replacement. Full sea gameplay still requires manual validation.
 
 The session journal is implemented in `ScriptLocationLibrary`:
 
@@ -148,20 +230,68 @@ also been removed from the original and staged scripts at the user's request.
 This removes location markers for geometry-deduplication diagnostics, not
 geometry loading or gameplay.
 
-**Current blockers:** the latest startup passes the earlier missing-native
-diagnostics and creates a native 1280x720 D3D9 swapchain. It reports expression
-compilation errors in `Program/scripts/CompanionTravel.c`, beginning at line
-1081 (`No matching ')' in expression`), with further errors at later lines.
-The earlier `Incorrect message data` abort was the mod sending
-`MSG_SHIP_DO_FAKE_FIRE` as `"ls"` (without the float spread time) and its
-`Ship_FakeFire` handler reading a fifth `aref` argument. The original engine read
-past the message end silently. `SHIP` now treats the spread time as optional
-(default 0) and appends the ship character to the `Ship_FakeFire` event. Message
-type mismatches now name the expected type, index and format. Script
-`SendMessage` calls now catch them and log them as `RUNTIME ERROR` instead of aborting.
-The mod also calls engine natives this engine lacks (for example `clamp`/`Clamp`
-in `interface/mainmenu.c`, and `GetShipModelBox`). These log
-`Invalid function call` and need investigation.
+**Current status:** the mod reaches gameplay after character selection, confirmed
+in a manual test of the rebuilt native engine. Script-side runtime errors remain,
+including `Addons/Arena.c` reading `PChar.skill.*` before a character exists.
+Earlier blockers that were fixed in the engine:
+
+- Character-selection freeze: formatted text containing a color-only line or
+  trailing color tag could leave the input pointer unchanged. The formatter
+  repeatedly allocated the same line, consuming a CPU core and growing to
+  16 GB in the captured reproduction. It now consumes these tags, preserves
+  word wrapping, and respects raw-buffer and UTF-8 boundaries. Regression
+  tests cover tags, narrow lines, explicit blank lines, and buffer boundaries.
+- `Incorrect message data` abort. The mod sends `MSG_SHIP_DO_FAKE_FIRE` as
+  `"ls"` (without the float spread time), and its `Ship_FakeFire` handler reads
+  a fifth `aref` argument; the original engine read past the message end
+  silently. `SHIP` now treats the spread time as optional (default 0) and
+  appends the ship character to the `Ship_FakeFire` event.
+- Message type mismatches now name the expected type, index and format.
+  Script `SendMessage` calls catch them and log them as `RUNTIME ERROR`
+  instead of aborting.
+- The script compiler now accepts `&&`/`||` inside parentheses, for example
+  `if (a && (b || c))`, as used in `scripts/CompanionTravel.c`.
+
+Natives that the mod's engine provides and this engine now implements:
+
+- `Clamp(int value, int min, int max)` (script library).
+- `GetSailSpeed(holeQ, holeMax, maxSpeed, holeDepend)` (rigging library).
+- `GetShipModelBox(string model, int axis)` (rigging library). It loads
+  `RESOURCE/MODELS/<model>` into a temporary model with texture loading
+  disabled. It returns the X/Y/Z size of the union of all node boxes, like
+  `SHIP::CalcRealBoxsize`, and caches the result per model. Unknown models
+  return 0.
+- `ApplyVideoMode(w, h, fullScreen, msaa, vsync)` only writes `engine.ini`;
+  the change applies on the next start.
+- `SetFpsOptions(show, maxFps)` applies immediately and writes
+  `show_fps`/`max_fps`. The main loop reads the cap through
+  `Core::GetMaxFps()`.
+- `SetProgressAnimation(texture)` writes `[ProgressImage] Texture` and is used
+  from the next loading screen. If the configured texture is missing, the
+  engine falls back to `Loading\progress.tga`.
+- `SetInterfaceTheme(blue)` writes `[Interface] BlueTheme`. While it is
+  enabled, textures under `interfaces\` are replaced by a `<name>_blue<ext>`
+  sibling when one exists. This affects interfaces opened after the switch.
+- `SetLetterbox` writes `[Interface] Letterbox`. `SetRetainMB` and
+  `SetGeometryRetainMB` write `[Texture]`/`[Geometry] RetainMB`. `SetWarmAssets`
+  and `SetWarmTexturesMB` write `[Cache]`. `SetLargeBackBuffer` writes
+  `UseLargeBackBuffer`, `SetPinTextures` writes `[Sky] PinTextures`, and
+  `SetScriptCache` writes `[script] cache_mode`. `SetShadowMode` writes
+  `[Shadow] Enable`, and `SetFlareMode` writes `[Ship] FlareMode`. These only
+  persist the value; this engine has no letterbox canvas, texture or geometry
+  retain caches, asset warming, sky pinning, shadow modes or flare modes yet.
+
+At startup the renderer publishes the values the options menu reads on the
+script `Render` object:
+
+- `videoW`, `videoH`, `videoFull`, `videoMsaa`, `videoVsync`, `msaa`, `vsync`
+- `show_fps`, `max_fps`, `letterbox`, `blueTheme`, `retainMB`, `geoRetainMB`,
+  `progressAnim`
+- `warmAssets`, `warmTexturesMB`, `pinTextures`, `scriptCacheMode`,
+  `shadowMode`, `flareMode`, `largeBackBuffer`, each with a `*Boot` snapshot
+
+The setters keep these attributes current.
+
 The supplied mod's shared headers also contain 47 additional numeric
 message IDs; the 65 shared numeric IDs compared against the base headers retain
 their values. This demonstrates that `target_version = coas` is insufficient
@@ -223,7 +353,37 @@ They can also be repeated directly:
 ./build/macos-arm64/Release/core-test
 ./build/macos-arm64/Release/util-test
 ./build/macos-arm64/Release/xinterface-test
+./build/macos-arm64/Release/sprite_fx-test
+./build/macos-arm64/Release/sea_cameras-test
+./build/macos-arm64/Release/worldmap-test
 python3 -B -m unittest discover -s tools/macos -p 'test_*.py' -v
+```
+
+The ribbon GPU test is hidden from the default interface suite because it
+requires a graphical session. Run it explicitly:
+
+```sh
+DYLD_LIBRARY_PATH="$(brew --prefix)/lib" \
+  VK_DRIVER_FILES="$(brew --prefix molten-vk)/etc/vulkan/icd.d/MoltenVK_icd.json" \
+  ./build/macos-arm64/Release/xinterface-test '[.ribbon-gpu]'
+```
+
+With the staged game assets available, validate the actual Graphics settings
+layout (including its child control positions and full scroll range):
+
+```sh
+STORM_GRAPHICS_SETTINGS_INI="$PWD/build/macos-arm64/game/RESOURCE/INI/interfaces/option_screen.ini" \
+  ./build/macos-arm64/Release/xinterface-test '[.graphics-settings]'
+```
+
+The sprite GPU test checks both atlas cells, alpha/additive/glow blending,
+depth occlusion, all six techniques and restoration of rendering state using
+pixel readback:
+
+```sh
+DYLD_LIBRARY_PATH="$(brew --prefix)/lib" \
+  VK_DRIVER_FILES="$(brew --prefix molten-vk)/etc/vulkan/icd.d/MoltenVK_icd.json" \
+  ./build/macos-arm64/Release/sprite_fx-test '[.sprite-fx-gpu]'
 ```
 
 ## Remaining validation

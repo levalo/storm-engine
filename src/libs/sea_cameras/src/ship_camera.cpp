@@ -52,12 +52,6 @@ void SHIP_CAMERA::Execute(uint32_t dwDeltaTime)
     Move(fDeltaTime);
 }
 
-void SHIP_CAMERA::Realize(uint32_t dwDeltaTime) const
-{
-    pRS->DrawEllipsoid(GetAIObj()->GetPos(), a, b, c, fModelAy, 0x900C0C0C);
-    pRS->DrawSphere(vCenter, 5.0f, 0xFFFFFFFF);
-}
-
 void SHIP_CAMERA::Move(float fDeltaTime)
 {
     if (!pSea)

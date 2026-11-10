@@ -41,6 +41,18 @@ uint32_t _Clampf(VS_STACK *pS)
     return IFUNCRESULT_OK;
 }
 
+uint32_t _ClampInt(VS_STACK *pS)
+{
+    const int32_t iMax = static_cast<VDATA *>(pS->Pop())->GetInt();
+    const int32_t iMin = static_cast<VDATA *>(pS->Pop())->GetInt();
+    const int32_t iValue = static_cast<VDATA *>(pS->Pop())->GetInt();
+    auto *pVR = static_cast<VDATA *>(pS->Push());
+    if (!pVR)
+        return IFUNCRESULT_FAILED;
+    pVR->Set(iValue < iMin ? iMin : (iValue > iMax ? iMax : iValue));
+    return IFUNCRESULT_OK;
+}
+
 uint32_t _Degree2Radian(VS_STACK *pS)
 {
     auto *pValue = (VDATA *)pS->Pop();
@@ -113,6 +125,12 @@ void Vano_Init()
     sIFuncInfo.pFuncName = "Clampf";
     sIFuncInfo.pReturnValueName = "float";
     sIFuncInfo.pFuncAddress = _Clampf;
+    core.SetScriptFunction(&sIFuncInfo);
+
+    sIFuncInfo.nArguments = 3;
+    sIFuncInfo.pFuncName = "Clamp";
+    sIFuncInfo.pReturnValueName = "int";
+    sIFuncInfo.pFuncAddress = _ClampInt;
     core.SetScriptFunction(&sIFuncInfo);
 
     sIFuncInfo.nArguments = 0;

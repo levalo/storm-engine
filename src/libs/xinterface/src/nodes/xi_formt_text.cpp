@@ -639,6 +639,8 @@ bool CXI_FORMATEDTEXT::GetLineNext(int fontNum, const char *&pInStr, char *buf, 
 {
     if (pInStr == nullptr || buf == nullptr)
         return false;
+    if (bufSize < 2)
+        throw std::invalid_argument("Formatted text buffer must hold a character and terminator");
 
     const char *pStart = pInStr;
     int bYesEOL = 0;
@@ -658,35 +660,44 @@ bool CXI_FORMATEDTEXT::GetLineNext(int fontNum, const char *&pInStr, char *buf, 
     const size_t lineSize = pInStr - pStart;
     if (lineSize > 0)
     {
-        // fill the buffer without tags
-        int32_t i, j;
-        for (i = 0, j = 0; i < lineSize && i < bufSize - 1; i++)
+        const auto colorTagSize = [pStart, lineSize](size_t offset) -> size_t
         {
-            if (pStart[i] == '<')
+            const std::string_view remaining(pStart + offset, lineSize - offset);
+            if (remaining.size() >= 8 && storm::iEquals(remaining.substr(0, 8), "</color>"))
+                return 8;
+            if (remaining.size() >= 6 && storm::iEquals(remaining.substr(0, 6), "<color"))
             {
-                if (storm::iEquals(&pStart[i], "<color", 6))
-                {
-                    while (i < lineSize && i < bufSize - 1 && pStart[i] != '>')
-                        i++;
-                    continue;
-                }
-                if (storm::iEquals(&pStart[i], "</color>", 8))
-                {
-                    i += 7;
-                    continue;
-                }
+                const auto end = remaining.find('>');
+                if (end != std::string_view::npos)
+                    return end + 1;
             }
-            buf[j++] = pStart[i];
-        }
+            return 0;
+        };
 
-        if (j == bufSize - 1) // exclude truncated utf8 chars
-            j -= utf8::u8_dec(buf + j);
-        buf[j] = 0; // zero denotes the end of the line
+        const auto capacity = static_cast<size_t>(bufSize - 1);
+        size_t sourceSize = 0;
+        size_t visibleSize = 0;
+        while (sourceSize < lineSize)
+        {
+            const auto tagSize = colorTagSize(sourceSize);
+            const auto charSize = tagSize ? tagSize : static_cast<size_t>(utf8::u8_inc(pStart + sourceSize));
+            if (charSize > capacity - sourceSize)
+                break;
+            if (!tagSize)
+            {
+                memcpy(buf + visibleSize, pStart + sourceSize, charSize);
+                visibleSize += charSize;
+            }
+            sourceSize += charSize;
+        }
+        if (sourceSize == 0)
+            throw std::length_error("Formatted text tag or character exceeds the line buffer");
+        buf[visibleSize] = 0;
 
         // if the string is large, then cut it
         while (m_rs->StringWidth(buf, fontNum, m_fFontScale) > m_nCompareWidth)
         {
-            if (auto *rspace = strrchr(buf, ' '); rspace != nullptr)
+            if (auto *rspace = strrchr(buf, ' '); rspace != nullptr && rspace != buf)
             {
                 *rspace = '\0';
             }
@@ -696,28 +707,29 @@ bool CXI_FORMATEDTEXT::GetLineNext(int fontNum, const char *&pInStr, char *buf, 
             }
         }
 
-        const int32_t q = strlen(buf); // this is the length of the line without tags
-        for (i = 0, j = 0; j < q; i++)
+        const auto visibleLength = strlen(buf);
+        if (visibleLength < visibleSize)
         {
-            if (pStart[i] == '<')
+            size_t offset = 0;
+            size_t visible = 0;
+            while (visible < visibleLength)
             {
-                if (storm::iEquals(&pStart[i], "<color", 6))
+                if (const auto tagSize = colorTagSize(offset))
                 {
-                    while (i < lineSize && i < bufSize - 1 && pStart[i] != '>')
-                        i++;
-                    continue;
+                    offset += tagSize;
                 }
-                if (storm::iEquals(&pStart[i], "</color>", 8))
+                else
                 {
-                    i += 7;
-                    continue;
+                    offset++;
+                    visible++;
                 }
             }
-            j++;
+            sourceSize = offset;
         }
-        strncpy_s(buf, bufSize, pStart, i);
-        buf[i] = 0;
-        pInStr = &pStart[i];
+        // Keep tag-only lines and trailing tags so the source always advances.
+        memcpy(buf, pStart, sourceSize);
+        buf[sourceSize] = 0;
+        pInStr = pStart + sourceSize;
     }
     else
     {
@@ -993,7 +1005,7 @@ void CXI_FORMATEDTEXT::MakeTagChecking(bool &tagState, uint32_t &tagColor, uint3
 
             tagBegin = str;
         }
-        else
+        else if (str[0])
             str++;
     }
 

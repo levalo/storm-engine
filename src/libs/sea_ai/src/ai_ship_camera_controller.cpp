@@ -130,10 +130,19 @@ void AIShipCameraController::Execute(float fDeltaTime)
             }
         }
     }
+
+    CONTROL_STATE fireControl{};
+    const bool enabled = !isCameraOutside() && !GetAIShip()->isDead() && fDeltaTime > 0.0f &&
+                         core.Controls && core.Controls->GetControlState("Ship_Fire", fireControl);
+    if (fireInput.Update(fireControl.state, enabled, fireRequested))
+        Fire();
+    fireRequested = false;
 }
 
 bool AIShipCameraController::Fire()
 {
+    // Older scripts fire on press; do not fire a second broadside on release.
+    fireRequested = true;
     CMatrix m;
 
     AIHelper::pRS->GetTransform(D3DTS_VIEW, m);

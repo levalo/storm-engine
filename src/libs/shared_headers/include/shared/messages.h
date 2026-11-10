@@ -1,6 +1,8 @@
 #ifndef COMMON_MESSAGES_HPP
 #define COMMON_MESSAGES_HPP
 
+#define MSG_SPRITEFX_PLAY 30173 // "lsffff", effect name, world x/y/z, scale
+
 //============================================================================================
 // Model messages
 //============================================================================================

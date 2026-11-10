@@ -11,6 +11,7 @@
 #include "string_service/obj_str_service.h"
 #include "string_service/str_service.h"
 #include "xservice.h"
+#include "xi_clip.h"
 #include <cstdio>
 
 #define CHECK_FILE_NAME "PiratesReadme.txt"
@@ -1549,6 +1550,8 @@ CINODE *XINTERFACE::NewNode(const char *pcNodType)
         pNewNod = new CXI_CHECKBUTTONS;
     else if (storm::iEquals(pcNodType, "TABLE"))
         pNewNod = new CXI_TABLE;
+    else if (storm::iEquals(pcNodType, "RIBBON"))
+        pNewNod = new CXI_RIBBON;
     else if (storm::iEquals(pcNodType, "FRAME"))
         pNewNod = new CXI_BORDER;
     else if (storm::iEquals(pcNodType, "CONTEXTHELP"))
@@ -1911,6 +1914,15 @@ void XINTERFACE::DrawNode(CINODE *nod, uint32_t Delta_Time, int32_t startPrior, 
             break;
         if (nod->m_bUse)
         {
+            std::optional<XI_Clip> clip;
+            if (nod->m_clipRect)
+            {
+                const auto &rect = *nod->m_clipRect;
+                if (rect.left >= rect.right || rect.top >= rect.bottom)
+                    continue;
+                const XYPOINT screen{static_cast<int32_t>(dwScreenWidth), static_cast<int32_t>(dwScreenHeight)};
+                clip.emplace(*pRenderService, rect, screen);
+            }
             if (nod == m_pGlowCursorNode)
             {
                 nod->Draw(false, 0);
@@ -2166,6 +2178,23 @@ void XINTERFACE::DoControl()
         int32_t nWeel = 0;
         if (m_pMouseWeel)
             m_pMouseWeel->Get(nWeel);
+        if (nWeel != 0 && (!m_pCurNode || !m_pCurNode->m_bLockStatus))
+        {
+            CXI_RIBBON *ribbon = nullptr;
+            const auto mouse = GetMousePoint();
+            for (auto *node = m_pNodes; node; node = node->m_next)
+            {
+                if (node->m_nNodeType == NODETYPE_RIBBON && node->m_bUse && !node->m_bLockedNode &&
+                    mouse.x >= node->m_rect.left && mouse.x < node->m_rect.right &&
+                    mouse.y >= node->m_rect.top && mouse.y < node->m_rect.bottom)
+                    ribbon = static_cast<CXI_RIBBON *>(node);
+            }
+            if (ribbon)
+            {
+                ribbon->ScrollWheel(nWeel);
+                nWeel = 0;
+            }
+        }
         if (nWeel != 0 && m_pCurNode && m_pCurNode->IsWeelActive())
         {
             if (nWeel > 0)
@@ -2486,6 +2515,15 @@ CINODE *XINTERFACE::GetClickNode(CINODE *searchNod, int32_t xPos, int32_t yPos) 
     {
         if (searchNod->m_bUse && !searchNod->m_bLockedNode)
         {
+            if (searchNod->m_clipRect)
+            {
+                const auto &clip = *searchNod->m_clipRect;
+                if (xPos < clip.left || xPos >= clip.right || yPos < clip.top || yPos >= clip.bottom)
+                {
+                    searchNod = searchNod->m_next;
+                    continue;
+                }
+            }
             if (searchNod->m_bSelected && searchNod->m_bClickable && searchNod->CheckCommandUsed(ACTION_MOUSECLICK))
             {
                 if (searchNod->IsClick(m_idButton, xPos, yPos))

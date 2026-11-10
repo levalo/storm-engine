@@ -16,6 +16,8 @@
 #include "script_libriary.h"
 
 #include <stack>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 #define MAX_STEXTURES 10240
@@ -328,6 +330,17 @@ class DX9RENDER : public VDX9RENDER
     void MakeScreenShot();
     bool QueueScreenShot(const char *path, int32_t width, int32_t height);
     void SaveQueuedScreenShots();
+
+    // live settings changed from the options menu
+    void SetShowFps(bool show)
+    {
+        bShowFps = show;
+    }
+    void SetProgressTextureName(const std::string &name);
+    void SetBlueTheme(bool blue)
+    {
+        bBlueTheme = blue;
+    }
     bool LoadTextureSurface(std::fstream &fileS, IDirect3DSurface9 *suface, uint32_t mipSize, uint32_t width,
                             uint32_t height, bool isSwizzled);
     uint32_t LoadCubmapSide(std::fstream &fileS, IDirect3DCubeTexture9 *tex, D3DCUBEMAP_FACES face, uint32_t numMips,
@@ -366,6 +379,10 @@ class DX9RENDER : public VDX9RENDER
     int32_t progressBackImageSize;
     int32_t back0Texture;
     int32_t progressTexture;
+    std::string progressTextureName;
+    bool bBlueTheme = false;
+    std::unordered_map<std::string, std::string> blueTextureNames;
+    const char *ResolveThemedTextureName(const char *fname);
     char *progressTipsImage;
     int32_t progressTipsImageSize;
     int32_t progressTipsTexture;

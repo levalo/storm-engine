@@ -99,6 +99,12 @@ int CXI_SCROLLER::CommandExecute(int wActCode)
     {
         switch (wActCode)
         {
+        case ACTION_UPSTEP:
+            UpPress();
+            break;
+        case ACTION_DOWNSTEP:
+            DownPress();
+            break;
         case ACTION_MOUSECLICK:
             if (m_upButtonPos.left <= m_curMousePos.x && m_upButtonPos.right >= m_curMousePos.x &&
                 m_upButtonPos.top <= m_curMousePos.y && m_downButtonPos.bottom >= m_curMousePos.y)
@@ -177,6 +183,7 @@ void CXI_SCROLLER::MakeOwnedControl()
             static_cast<CXI_FORMATEDTEXT *>(pNode)->SetPointer(m_fPos);
             break;
         case NODETYPE_TABLE:
+        case NODETYPE_RIBBON:
             static_cast<CXI_TABLE *>(pNode)->ScrollerChanged(m_fPos);
             break;
         case NODETYPE_QTEXTS:
@@ -232,6 +239,7 @@ float CXI_SCROLLER::GetOwnedStep()
         return static_cast<CXI_FORMATEDTEXT *>(pNode)->GetLineStep();
         break;
     case NODETYPE_TABLE:
+    case NODETYPE_RIBBON:
         return static_cast<CXI_TABLE *>(pNode)->GetLineStep();
         break;
     case NODETYPE_QTEXTS:
