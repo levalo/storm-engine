@@ -15,6 +15,82 @@ namespace {
 constexpr float kEditCursorVisibleTime{0.8f};
 constexpr float kEditCursorInvisibleTime{0.2f};
 
+bool IsColorMarker(const char character)
+{
+    return character >= '\x01' && character <= '\x07';
+}
+
+uint32_t GetColorForMarker(const char marker, const uint32_t default_color)
+{
+    // Marker 2 restores the link color; markers 3-7 select fixed inline colors.
+    switch (marker)
+    {
+    case '\x03':
+        return ARGB(255, 230, 90, 90);
+    case '\x04':
+        return ARGB(255, 90, 220, 90);
+    case '\x05':
+        return ARGB(255, 0, 255, 255);
+    case '\x06':
+        return 0xFFFFFFFF;
+    case '\x07':
+        return ARGB(255, 251, 237, 68);
+    default:
+        return default_color;
+    }
+}
+
+std::string NormalizeColorMarkers(const std::string_view text)
+{
+    std::string normalized;
+    normalized.reserve(text.size());
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        if (text[i] == '\\' && i + 1 < text.size() && text[i + 1] >= '1' && text[i + 1] <= '7')
+        {
+            normalized.push_back(static_cast<char>(text[i + 1] - '0'));
+            ++i;
+        }
+        else
+            normalized.push_back(text[i]);
+    }
+    return normalized;
+}
+
+std::string StripColorMarkers(const std::string_view text)
+{
+    std::string visible;
+    visible.reserve(text.size());
+    for (const char character : text)
+    {
+        if (!IsColorMarker(character))
+            visible.push_back(character);
+    }
+    return visible;
+}
+
+void CarryColorMarkersAcrossLinks(std::vector<std::string> &lines, const std::vector<int32_t> &link_line_ends)
+{
+    size_t link_start = 0;
+    for (const int32_t link_end : link_line_ends)
+    {
+        char active_marker = '\x02';
+        for (size_t line_index = link_start; line_index < static_cast<size_t>(link_end); ++line_index)
+        {
+            auto &line = lines[line_index];
+            if (active_marker != '\x02')
+                line.insert(line.begin(), active_marker);
+
+            for (const char character : line)
+            {
+                if (IsColorMarker(character))
+                    active_marker = (character == '\x01' || character == '\x02') ? '\x02' : character;
+            }
+        }
+        link_start = static_cast<size_t>(link_end);
+    }
+}
+
 } // namespace
 
 DlgLinkDescribe::~DlgLinkDescribe()
@@ -47,12 +123,17 @@ void DlgLinkDescribe::ChangeText(ATTRIBUTES *pALinks)
                 };
             }
             Assert(pA->HasValue());
+            const auto link_text = NormalizeColorMarkers(pA->GetValue());
             AddToStringArrayLimitedByWidth(
-                pA->GetValue(), windowWidth_, textLines_,
-                [this](const std::string_view &text) { return renderer_->StringWidth(text, fontId_, fontScale_); });
+                link_text, windowWidth_, textLines_, [this](const std::string_view &text) {
+                    const auto visible_text = StripColorMarkers(text);
+                    return renderer_->StringWidth(visible_text, fontId_, fontScale_);
+                });
             lineBreaks_.push_back(textLines_.size());
         }
     }
+
+    CarryColorMarkersAcrossLinks(textLines_, lineBreaks_);
 
     startIndex_ = 0;
     selectedLine_ = 0;
@@ -89,7 +170,31 @@ void DlgLinkDescribe::Show(int32_t nY)
         nEnd = -1;
     for (i = 0; i < maxLinesPerPage_ && n < textLines_.size(); i++, n++)
     {
-        renderer_->ExtPrint(fontId_, (n >= nBeg && n < nEnd) ? selectedTextColor_ : textColor_, 0, PR_ALIGN_LEFT, true, fontScale_, 0, 0, offset_.x, y, textLines_[n].c_str());
+        const uint32_t default_color = (n >= nBeg && n < nEnd) ? selectedTextColor_ : textColor_;
+        const auto &line = textLines_[n];
+        auto current_color = default_color;
+        auto segment_start = size_t{0};
+        auto x = offset_.x;
+        const auto print_segment = [&](const size_t end) {
+            if (end <= segment_start)
+                return;
+
+            const std::string segment = line.substr(segment_start, end - segment_start);
+            renderer_->ExtPrint(fontId_, current_color, 0, PR_ALIGN_LEFT, true, fontScale_, 0, 0, x, y, "%s",
+                                segment.c_str());
+            x += renderer_->StringWidth(segment, fontId_, fontScale_);
+        };
+        for (size_t char_index = 0; char_index < line.size(); ++char_index)
+        {
+            const auto marker = line[char_index];
+            if (!IsColorMarker(marker))
+                continue;
+
+            print_segment(char_index);
+            current_color = GetColorForMarker(marker, default_color);
+            segment_start = char_index + 1;
+        }
+        print_segment(line.size());
 
         if (edit_.has_value() && (n >= nBeg && n < nEnd) && selectedLine_ == edit_->line)
         {

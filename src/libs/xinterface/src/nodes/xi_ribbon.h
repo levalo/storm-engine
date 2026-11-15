@@ -29,6 +29,7 @@ class CXI_RIBBON : public CXI_TABLE
     float BodyTop() const;
     float BodyHeight() const;
     float MaxScroll() const;
+    int32_t ConfigRowHeight(size_t index) const;
     void SetScroll(float position, bool immediate);
     void RefreshVisibleRows();
     void UpdateSlotNodes();

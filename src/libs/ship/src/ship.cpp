@@ -1227,6 +1227,9 @@ uint64_t SHIP::ProcessMessage(MESSAGE &message)
         Mount(message.AttributePointer());
         LoadPositionFromAttributes();
         break;
+    case MSG_SHIP_SET_CHAR:
+        SetACharacter(message.AttributePointer());
+        break;
     case MSG_SHIP_SET_SAIL_STATE:
         SetSailState(message.Float());
         break;

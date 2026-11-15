@@ -10,7 +10,7 @@ class CSaveLoad;
 class VAI_OBJBASE : public CANNON_TRACE_BASE
 {
   private:
-    ATTRIBUTES *pACharacter;
+    ATTRIBUTES *pACharacter = nullptr;
 
   public:
     ~VAI_OBJBASE() override{};

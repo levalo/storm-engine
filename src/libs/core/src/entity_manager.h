@@ -96,5 +96,6 @@ class EntityManager final
     // stack of entities for deferred delete
     plf::stack<entity_index_t> deletedIndices_;
 
+    // Must survive EraseAll: scripts can retain IDs from the previous world.
     entid_stamp_t previousStamp_ = 0;
 };

@@ -204,8 +204,6 @@ void EntityManager::EraseAll()
 
     // clear cache
     cache_.Clear();
-
-    previousStamp_ = 0;
 }
 
 entptr_t EntityManager::GetEntityPointer(const entid_t id) const

@@ -72,8 +72,9 @@ class SHIP : public SHIP_BASE
     float fRockingY, fRockingAZ;
 
     // entid_t section
-    entid_t model_id, sphere[36];
-    entid_t sail_id, rope_id, flag_id, cannon_id, vant_id, vantl_id, vantz_id, touch_id, sea_id, blots_id;
+    entid_t model_id{}, sphere[36]{};
+    entid_t sail_id{}, rope_id{}, flag_id{}, cannon_id{}, vant_id{}, vantl_id{}, vantz_id{}, touch_id{}, sea_id{},
+        blots_id{};
 
     static VDX9RENDER *pRS;
     static SEA_BASE *pSea;

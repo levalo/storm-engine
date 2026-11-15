@@ -24,9 +24,10 @@ void CXI_RIBBON::LoadIni(INIFILE *ini1, const char *name1, INIFILE *ini2, const 
     CXI_TABLE::LoadIni(ini1, name1, ini2, name2);
     m_configHeights = m_anRowsHeights;
     m_defaultRowHeight = m_bVariableLineHeight ? m_nNormalLineHeight : 0;
-    if (m_configHeights.empty() ||
-        std::any_of(m_configHeights.begin(), m_configHeights.end(), [](int height) { return height <= 0; }))
-        throw std::runtime_error("Ribbon rows must have positive heights");
+    if (m_configHeights.empty() || m_configHeights.front() < 0 ||
+        std::any_of(std::next(m_configHeights.begin()), m_configHeights.end(), [](int height) { return height <= 0; }) ||
+        (m_configHeights.front() == 0 && m_configHeights.size() == 1 && m_defaultRowHeight <= 0))
+        throw std::runtime_error("Ribbon body rows must have positive heights");
     m_scrollStep = std::max(GetIniFloat(ini1, name1, ini2, name2, "stepscroll", 1.f), 0.f);
     m_bVariableLineHeight = true;
     m_nNormalLineHeight = m_configHeights.front();
@@ -102,6 +103,14 @@ float CXI_RIBBON::MaxScroll() const
     return m_rowTops.empty() ? 0.f : std::max(0.f, m_rowTops.back() - BodyHeight());
 }
 
+int32_t CXI_RIBBON::ConfigRowHeight(size_t index) const
+{
+    const auto height = m_configHeights[std::min(index, m_configHeights.size() - 1)];
+    if (height > 0)
+        return height;
+    return m_configHeights.size() > 1 ? m_configHeights[1] : m_defaultRowHeight;
+}
+
 void CXI_RIBBON::UpdateTableCells()
 {
     if (m_loading)
@@ -139,9 +148,8 @@ void CXI_RIBBON::UpdateTableCells()
             auto *row = root->GetAttributeClass(rowName.c_str());
             if (!row)
                 break;
-            const auto index = std::min(static_cast<size_t>(m_nLineQuantity + (m_pHeader ? 1 : 0)),
-                                        m_configHeights.size() - 1);
-            const auto defaultHeight = m_defaultRowHeight > 0 ? m_defaultRowHeight : m_configHeights[index];
+            const auto index = static_cast<size_t>(m_nLineQuantity + (m_pHeader ? 1 : 0));
+            const auto defaultHeight = m_defaultRowHeight > 0 ? m_defaultRowHeight : ConfigRowHeight(index);
             const int height = static_cast<int32_t>(row->GetAttributeAsDword("height", defaultHeight));
             if (height <= 0)
                 throw std::runtime_error("Ribbon data row must have a positive height");
@@ -374,7 +382,7 @@ void CXI_RIBBON::UpdateSlotNodes()
                                       m_rect.right, row < m_nLineQuantity ? m_rect.bottom - m_nBorderWidth :
                                                                           static_cast<int32_t>(BodyTop()));
         }
-        nominalTop += m_configHeights[std::min(slot + (m_pHeader ? 1 : 0), m_configHeights.size() - 1)];
+        nominalTop += ConfigRowHeight(slot + (m_pHeader ? 1 : 0));
     }
 }
 
@@ -448,7 +456,7 @@ void CXI_RIBBON::Draw(bool selected, uint32_t deltaTime)
     m_bFirstFrame = false;
     if (m_bBackPresent)
         m_BackImg.Draw();
-    if (m_pHeader)
+    if (m_pHeader && m_pHeader->GetLineHeight() > 0)
     {
         m_pHeader->DrawSpecColor(static_cast<float>(m_rect.top));
         m_pHeader->Draw(static_cast<float>(m_rect.top));

@@ -78,6 +78,7 @@
 #define MSG_SHIP_CURVES 50400
 #define MSG_SHIP_LIGHTSRESET 50402 // ugeen 25.12.19
 #define MSG_SHIP_DO_FAKE_FIRE 50403
+#define MSG_SHIP_SET_CHAR 50404 // "la", associate a character without mounting a ship
 
 //============================================================================================
 // Weather Messages

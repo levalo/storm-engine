@@ -76,6 +76,7 @@ class TestRibbon : public CXI_RIBBON
     using CXI_RIBBON::SelectRow;
     using CXI_RIBBON::SetScroll;
     using CXI_RIBBON::LoadRowNodes;
+    using CXI_RIBBON::LoadIni;
     float Scroll() const { return m_scroll; }
     float Target() const { return m_targetScroll; }
     int Top() const { return m_nTopIndex; }
@@ -85,6 +86,7 @@ class TestRibbon : public CXI_RIBBON
     void Slots(std::vector<std::vector<std::string>> names) { m_slotNames = std::move(names); }
     void SetDefaultHeight(int height) { m_defaultRowHeight = height; }
     float Range() const { return MaxScroll(); }
+    float HeaderBottom() const { return BodyTop(); }
     size_t NodeRows() const { return m_nodeRows.size(); }
     std::vector<std::string> RowNodeNames() const
     {
@@ -241,6 +243,53 @@ TEST_CASE("Ribbon honors script top changes, row heights and headers", "[xinterf
     CHECK(ribbon.Target() == Approx(170.f));
     ribbon.ScrollerChanged(1.f);
     CHECK(ribbon.Top() == 8);
+}
+
+TEST_CASE("Ribbon accepts a hidden header and keeps body rows scrollable", "[xinterface][ribbon]")
+{
+    RibbonFixture fixture;
+    RowConfig config;
+    config.ini->AddString("list", "rowquantity", "9");
+    config.ini->AddString("list", "colquantity", "1");
+    config.ini->AddString("list", "rowsheight", "0,18,18,18,18,18,18,18,18");
+    config.ini->AddString("list", "colswidth", "100");
+    config.ini->AddString("list", "NormalLineHeight", "18");
+    TestRibbon ribbon(fixture.renderer, *fixture.owner);
+    ribbon.m_rect = XYRECT(0, 0, 100, 144);
+    REQUIRE_NOTHROW(ribbon.LoadIni(config.ini.get(), "list", nullptr, nullptr));
+
+    fixture.Rows(10);
+    ribbon.UpdateTableCells();
+    CHECK(ribbon.Visible() == 8);
+    CHECK(ribbon.Range() == Approx(36.f));
+    CHECK(ribbon.GetLineByPoint(FXYPOINT(10.f, 0.f)) == 0);
+
+    fixture.root->CreateSubAClass(fixture.root, "hr.td1");
+    ribbon.UpdateTableCells();
+    CHECK(ribbon.HeaderBottom() == 0.f);
+    CHECK(ribbon.Visible() == 8);
+    CHECK(ribbon.Range() == Approx(36.f));
+    CHECK(ribbon.GetLineByPoint(FXYPOINT(10.f, 0.f)) == 1);
+    ribbon.ScrollerChanged(1.f);
+    CHECK(ribbon.Scroll() == Approx(36.f));
+    CHECK(ribbon.Top() == 2);
+
+    fixture.root->GetAttributeClass("tr1")->SetAttributeUseDword("height", 0);
+    CHECK_THROWS_WITH(ribbon.UpdateTableCells(), "Ribbon data row must have a positive height");
+}
+
+TEST_CASE("Ribbon rejects zero-height configured body rows", "[xinterface][ribbon]")
+{
+    RibbonFixture fixture;
+    RowConfig config;
+    config.ini->AddString("list", "rowquantity", "3");
+    config.ini->AddString("list", "colquantity", "1");
+    config.ini->AddString("list", "rowsheight", "18,0,18");
+    config.ini->AddString("list", "colswidth", "100");
+    TestRibbon ribbon(fixture.renderer, *fixture.owner);
+    ribbon.m_rect = XYRECT(0, 0, 100, 36);
+    CHECK_THROWS_WITH(ribbon.LoadIni(config.ini.get(), "list", nullptr, nullptr),
+                      "Ribbon body rows must have positive heights");
 }
 
 TEST_CASE("Ribbon empty and short lists have no scroll range", "[xinterface][ribbon]")

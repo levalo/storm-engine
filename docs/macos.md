@@ -99,6 +99,16 @@ Logs and saves use the engine's SDL preference directory, normally
 `~/Library/Application Support/Akella/Sea Dogs`. Consult `Logs/error.log` for
 script compilation diagnostics.
 
+Entity ID generations survive `DeleteEntities()` when starting a new game or
+loading a save. Stale script object references must not become valid for
+unrelated replacement entities; otherwise weather creation can be skipped and
+SunGlow initialization aborts with `No found WEATHER entity!`. Core regression
+tests cover invalidating stale references across a full entity reset.
+
+Ship model previews, including SailsGerald and the encyclopedia, use
+`MSG_SHIP_SET_CHAR` to associate a character without mounting a full ship.
+The ship module handles that message before the preview's sails are created.
+
 Deck-view cannon firing supports the mod's hold/release control: aim through
 a loaded broadside, hold the mapped `Ship_Fire` key, then release to fire.
 This uses the current key binding, not a hard-coded Space or mouse button.
@@ -142,6 +152,8 @@ table cell renderer and script data format rather than replacing it with a
 - Scrollbar dragging and buttons, with positions mapped to the content range.
 - Fixed headers, variable row heights, cell images, column selection, and the
   existing table update, hit-test, click, selection and activation commands.
+- Hidden zero-height headers, as used by the shipyard tuning lists; body rows
+  retain positive heights for scrolling and hit testing.
 - GPU scissor clipping of partial rows, scaled to the current viewport.
 - Script `top`/`select` attributes and the `RibbonTopChange(node, top)` event.
 - Repeated `slotnodes` groups: save thumbnails, captions and achievement bars
