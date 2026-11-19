@@ -3388,8 +3388,12 @@ void Ship_BranderDetonate()
 		fMaxDamage = 1000.0 + MakeFloat(GetCargoGoods(rCharacter, GOOD_POWDER)) * 3;
 		if(GetCargoGoods(rCharacter, GOOD_POWDER) < 300) { fMaxDamage += 400.0; }
 		ref mc = GetMainCharacter();
-		int iDiffClass = sti(RealShips[sti(mc.Ship.Type)].Class) - sti(RealShips[sti(rCharacter.Ship.Type)].Class);
-		if(iDiffClass > 0) fMaxDamage += iDiffClass * 500.0;
+		// бонус по классу ГГ - только если ГГ реально в радиусе взрыва (иначе чужая детонация усиливается классом ГГ)
+		if (Ship_GetDistance2DRel(rCharacter, mc) <= fBranderDistance)
+		{
+			int iDiffClass = sti(RealShips[sti(mc.Ship.Type)].Class) - sti(RealShips[sti(rCharacter.Ship.Type)].Class);
+			if(iDiffClass > 0) fMaxDamage += iDiffClass * 500.0;
+		}
 	}
 	if (!FindEntity(&arShipObjects[0], "ship")) { return; }// can't be
 	while (iBranderNumShips < 64 && FindEntityNext(&arShipObjects[iBranderNumShips])) { iBranderNumShips++; }
@@ -3399,8 +3403,10 @@ void Ship_BranderDetonate()
 	{
 		int iCharacterIndex = -1;
 		SendMessage(arShipObjects[i], "le", MSG_SHIP_GET_CHARACTER_INDEX, &iCharacterIndex);
+		if (iCharacterIndex < 0) { continue; }
 		if (iCharacterIndex == sti(rCharacter.index)) { continue; }
 		ref rOtherCharacter = GetCharacter(iCharacterIndex);
+		if (LAi_IsDead(rOtherCharacter)) { continue; }
 		ref	rOtherBaseShip = GetRealShip(sti(rOtherCharacter.Ship.Type));
 		float fDistance = Ship_GetDistance2DRel(rCharacter, rOtherCharacter);
 		if (fDistance > fBranderDistance) { continue; }
@@ -4782,7 +4788,10 @@ void Ship_HullHitEvent()
 			else CreateParticleSystem("ShipExplode", x, y, z, 0.0, 0.0, 0.0, 0);
 		}
 		Play3DSound("ship_explosion", x, y, z);
-		if (rand(1) == 1 && (GetCargoGoods(rOurCharacter, GOOD_POWDER) / 20.0) > (GetCargoMaxSpace(rOurCharacter) * 0.25))
+		// уже потопленный этим же попаданием корабль не детонирует второй раз (ShipDead уже сделал Ship_Detonate)
+		bool bCanPowderBoom = true;
+		if (LAi_IsDead(rOurCharacter)) bCanPowderBoom = false;
+		if (bCanPowderBoom && rand(1) == 1 && (GetCargoGoods(rOurCharacter, GOOD_POWDER) / 20.0) > (GetCargoMaxSpace(rOurCharacter) * 0.25))
 		{
 			if (CheckForUpgrade(&RealShips[sti(rOurCharacter.Ship.Type)],"SUP_COMBATARSENAL") && rand(9) > 0) //Боевой арсенал
 			{}

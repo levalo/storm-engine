@@ -405,6 +405,9 @@ void Ball_FortHit()
 	if (iBallCharacterIndex == iFortCharacterIndex) { return; }
 	ref rBallCharacter = GetCharacter(iBallCharacterIndex);
 	ref rFortCharacter = GetCharacter(iFortCharacterIndex);
+	// индекс форта пришёл не на форт (старый движок не передавал 5-й аргумент -> мусор со стека) - иначе урон
+	// форта (прямая запись Ship.HP) уходил случайному персонажу, в т.ч. кораблю ГГ (взрыв/потопление "на ровном месте")
+	if (!CheckAttribute(rFortCharacter, "Fort.Mode")) return;
 	//FORT_ABORDAGE 1 //FORT_DEAD 2
 	if (rFortCharacter.Fort.Mode != FORT_NORMAL) {
 		return;

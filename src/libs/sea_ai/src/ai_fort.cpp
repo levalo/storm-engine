@@ -444,7 +444,10 @@ float AIFort::Cannon_Trace(int32_t iBallOwner, const CVECTOR &vSrc, const CVECTO
         if (fRes <= 1.0f)
         {
             const CVECTOR vTemp = vSrc + (vDst - vSrc) * fRes;
-            core.Event(BALL_FORT_HIT, "lfff", iBallOwner, vTemp.x, vTemp.y, vTemp.z);
+            // Scripts read the hit fort's character index as the 5th argument; without it GetEventData()
+            // yields a stale stack value and fort damage lands on an arbitrary character.
+            core.Event(BALL_FORT_HIT, "lfffl", iBallOwner, vTemp.x, vTemp.y, vTemp.z,
+                       GetIndex(GetFort(i)->GetACharacter()));
 
             const CVECTOR vDir = !(vDst - vSrc);
             core.Send_Message(GetFort(i)->GetBlotEID(), "lffffff", MSG_BLOTS_HIT, vTemp.x, vTemp.y, vTemp.z, vDir.x,
