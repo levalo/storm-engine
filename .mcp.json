@@ -1,0 +1,14 @@
+{
+	"mcpServers": {
+		"blender": {
+			"type": "stdio",
+			"command": "uv",
+			"args": [
+				"--directory",
+				"/Users/leva/work/blender_mcp/mcp",
+				"run",
+				"blender-mcp"
+			]
+		}
+	}
+}
