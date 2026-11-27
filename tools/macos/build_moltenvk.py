@@ -59,7 +59,7 @@ def build_driver(build: Path) -> Path:
     library = source / "Package/Latest/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib"
     if not library.is_file():
         raise RuntimeError(f"MoltenVK build did not produce {library}")
-    run("lipo", "-verify_arch", "arm64", str(library))
+    run("lipo", str(library), "-verify_arch", "arm64")
     destination = build / "moltenvk"
     destination.mkdir(parents=True, exist_ok=True)
     temporary_library = destination / "libMoltenVK.dylib.tmp"

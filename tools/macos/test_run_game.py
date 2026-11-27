@@ -129,7 +129,7 @@ class DriverTests(unittest.TestCase):
             self.assertEqual((manifest.parent / data["ICD"]["library_path"]).read_bytes(), b"test driver")
             self.assertEqual(select_driver(build), manifest)
             run.assert_any_call("./fetchDependencies", "--macos", cwd=source)
-            self.assertEqual(run.call_args.args, ("lipo", "-verify_arch", "arm64", str(library)))
+            self.assertEqual(run.call_args.args, ("lipo", str(library), "-verify_arch", "arm64"))
             self.assertFalse(list(manifest.parent.glob("*.tmp")))
 
     def test_failed_build_does_not_publish_manifest(self):
@@ -147,6 +147,25 @@ class DriverTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     build_driver(build)
             self.assertFalse((build / "moltenvk/MoltenVK_icd.json").exists())
+
+    def test_failed_architecture_check_does_not_publish_driver(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory).resolve()
+            source = build / "_deps/moltenvk-src"
+            library = source / "Package/Latest/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib"
+            library.parent.mkdir(parents=True)
+            library.write_bytes(b"wrong architecture")
+            with patch("build_moltenvk.platform.system", return_value="Darwin"), \
+                    patch("build_moltenvk.platform.machine", return_value="arm64"), \
+                    patch("build_moltenvk.subprocess.check_output", side_effect=[RELEASE + "\n", b""]), \
+                    patch("build_moltenvk.subprocess.run", return_value=subprocess.CompletedProcess([], 1)), \
+                    patch("build_moltenvk.run", side_effect=[
+                        None, None, None, None, None, subprocess.CalledProcessError(1, "lipo"),
+                    ]) as run:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    build_driver(build)
+                self.assertEqual(run.call_args.args, ("lipo", str(library), "-verify_arch", "arm64"))
+            self.assertFalse((build / "moltenvk").exists())
 
 
 if __name__ == "__main__":

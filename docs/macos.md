@@ -70,6 +70,12 @@ path. Remove or move that local driver directory to return to Homebrew.
 The workflow has not yet been executed; a successful CI build still requires
 GPU and gameplay validation locally.
 
+If an older workflow fails with `lipo: unknown architecture specification flag`
+followed by the library path, update to the corrected build script and start
+a new **Run workflow** on that branch. The old command placed the input file
+after `-verify_arch`, which expects a list of architectures. Re-running the
+old failed run uses its original revision, not the corrected script.
+
 Disabling fort cannon muzzle smoke did not prevent the same completion-thread
 crash, so that experiment was removed and normal smoke restored in both the
 source and the existing staged game. Existing stages do not automatically
