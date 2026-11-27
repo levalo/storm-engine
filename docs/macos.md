@@ -11,6 +11,70 @@ supported in this experimental configuration. Sentry has no backend or network
 transport; C++ allocations still use mimalloc without macOS-wide malloc
 interposition.
 
+### MoltenVK completion-thread crash
+
+A crash in `MVKMTLBufferAllocationPool::returnAllocation` with
+`mutex lock failed: Invalid argument` matches an upstream temporary-buffer
+pool lifetime issue. [KhronosGroup/MoltenVK#2831](https://github.com/KhronosGroup/MoltenVK/pull/2831)
+retains the pool until outstanding Metal completion callbacks return their
+allocations. The fix is unmerged; the local build is experimental and does not
+replace or modify the Homebrew driver.
+
+To build MoltenVK 1.4.2 with that pinned fix, install full Xcode (Command Line
+Tools alone are insufficient), select its developer directory, and run:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  python3 -B tools/macos/build_moltenvk.py
+python3 -B tools/macos/run_game.py
+```
+
+The build script pins the release and carries a minimal backport of fix commit
+`1af529ceaa28812e932317f71df2e88c83f58ded`, uses MoltenVK's pinned
+dependency fetcher, and publishes the local driver manifest only after a
+successful ARM64 build. The launcher prefers
+`build/macos-arm64/moltenvk/MoltenVK_icd.json` when present, otherwise it uses
+Homebrew. It prints the selected manifest. Use `--vulkan-driver /path/to/manifest.json`
+to select a driver explicitly. Missing libraries in a selected manifest are
+errors, not silent fallbacks.
+
+The local driver has not yet been built or GPU-validated on the current host,
+which has only Command Line Tools. After building, validate it with the graphics
+smoke test using `VK_DRIVER_FILES` set to the printed local manifest, then
+retry gameplay. A successful build alone does not prove the intermittent crash
+is resolved.
+
+#### Build on GitHub instead of installing Xcode locally
+
+The manually triggered [Build patched MoltenVK workflow](../.github/workflows/build_moltenvk.yml)
+uses a GitHub-hosted ARM64 macOS 15 runner with Xcode. It builds only the
+open-source driver; it does not need the game data or licensed FMOD SDK.
+
+1. Push the workflow, driver build script, patch, launcher, and Python tests
+   to GitHub. A new manually triggered workflow must be present on the default
+   branch before its **Run workflow** button is available.
+2. Open **Actions → Build patched MoltenVK → Run workflow** and select the
+   branch containing those changes. Runner availability and Actions billing
+   depend on the repository's plan.
+3. After a successful run, download the
+   **moltenvk-pool-lifetime-macos-arm64** artifact from that run's summary.
+   Artifacts expire after 14 days.
+4. Extract its contents into `build/macos-arm64/moltenvk/` so that
+   `MoltenVK_icd.json` and `libMoltenVK.dylib` are directly inside that directory.
+5. Restart using `python3 -B tools/macos/run_game.py`. Confirm that its printed
+   manifest path points to the local driver, then repeat the same fort battle.
+
+No local Xcode installation or engine rebuild is needed to use the artifact.
+Keep the manifest and library together: the manifest uses a relative library
+path. Remove or move that local driver directory to return to Homebrew.
+The workflow has not yet been executed; a successful CI build still requires
+GPU and gameplay validation locally.
+
+Disabling fort cannon muzzle smoke did not prevent the same completion-thread
+crash, so that experiment was removed and normal smoke restored in both the
+source and the existing staged game. Existing stages do not automatically
+refresh scripts from the source directory.
+
 Verification was performed on the execution host, which reports an Apple M4 Pro
 and macOS 26.6.2, not the requested M2 Pro/macOS 15 combination. The current build
 uses the host toolchain's default deployment target. Deployment to macOS 15,

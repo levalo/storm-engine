@@ -1,0 +1,40 @@
+diff --git a/MoltenVK/MoltenVK/Commands/MVKMTLBufferAllocation.h b/MoltenVK/MoltenVK/Commands/MVKMTLBufferAllocation.h
+--- a/MoltenVK/MoltenVK/Commands/MVKMTLBufferAllocation.h
++++ b/MoltenVK/MoltenVK/Commands/MVKMTLBufferAllocation.h
+@@ -81,4 +81,4 @@
+-class MVKMTLBufferAllocationPool : public MVKObjectPool<MVKMTLBufferAllocation>, public MVKDeviceTrackingMixin {
++class MVKMTLBufferAllocationPool : public MVKReferenceCountingMixin<MVKObjectPool<MVKMTLBufferAllocation>>, public MVKDeviceTrackingMixin {
+ 
+ public:
+     /** Returns a new allocation. */
+diff --git a/MoltenVK/MoltenVK/Commands/MVKMTLBufferAllocation.mm b/MoltenVK/MoltenVK/Commands/MVKMTLBufferAllocation.mm
+--- a/MoltenVK/MoltenVK/Commands/MVKMTLBufferAllocation.mm
++++ b/MoltenVK/MoltenVK/Commands/MVKMTLBufferAllocation.mm
+@@ -55,6 +55,7 @@
+     if (!_mtlBuffers[ba->_poolIndex].allocationCount++) {
+         [ba->_mtlBuffer setPurgeableState: MTLPurgeableStateNonVolatile];
+     }
++    retain();
+     return ba;
+ }
+ 
+@@ -77,13 +78,16 @@
+ void MVKMTLBufferAllocationPool::returnAllocation(MVKMTLBufferAllocation* ba) {
+     if (_isThreadSafe) {
+-        std::lock_guard<std::mutex> lock(_lock);
+-        returnAllocationUnlocked(ba);
++        {
++            std::lock_guard<std::mutex> lock(_lock);
++            returnAllocationUnlocked(ba);
++        }
+     } else {
+         returnAllocationUnlocked(ba);
+     }
++    release();
+ }
+ 
+ MVKMTLBufferAllocationPool::MVKMTLBufferAllocationPool(MVKDevice* device, NSUInteger allocationLength, bool makeThreadSafe,
+ 													   bool isDedicated, MTLStorageMode mtlStorageMode) :
+-	MVKObjectPool<MVKMTLBufferAllocation>(true),
++	MVKReferenceCountingMixin<MVKObjectPool<MVKMTLBufferAllocation>>(),
+ 	MVKDeviceTrackingMixin(device) {

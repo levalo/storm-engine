@@ -8,6 +8,25 @@ import shutil
 import subprocess
 
 
+def select_driver(build: Path, override: Path | None = None) -> Path:
+    local = build / "moltenvk" / "MoltenVK_icd.json"
+    if override is not None:
+        driver = override.resolve()
+    elif local.exists():
+        driver = local
+    else:
+        molten = subprocess.check_output(["brew", "--prefix", "molten-vk"], text=True).strip()
+        driver = Path(molten) / "etc" / "vulkan" / "icd.d" / "MoltenVK_icd.json"
+    if not driver.is_file():
+        raise ValueError(f"MoltenVK driver manifest is missing: {driver}")
+    library = Path(json.loads(driver.read_text())["ICD"]["library_path"])
+    if not library.is_absolute():
+        library = driver.parent / library
+    if not library.is_file():
+        raise ValueError(f"MoltenVK driver library is missing: {library}")
+    return driver
+
+
 def prepare_game(source: Path, build: Path) -> Path:
     source = source.resolve(strict=True)
     build = build.resolve(strict=True)
@@ -68,6 +87,7 @@ def main() -> None:
     parser.add_argument("--game-dir", type=Path, default=root / "Corsairs_Ship_Pack")
     parser.add_argument("--build-dir", type=Path, default=root / "build" / "macos-arm64")
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--vulkan-driver", type=Path, help="Override the local/Homebrew Vulkan driver manifest.")
     args = parser.parse_args()
 
     build = args.build_dir.resolve(strict=True)
@@ -82,10 +102,8 @@ def main() -> None:
         return
 
     prefix = subprocess.check_output(["brew", "--prefix"], text=True).strip()
-    molten = subprocess.check_output(["brew", "--prefix", "molten-vk"], text=True).strip()
-    driver = Path(molten) / "etc" / "vulkan" / "icd.d" / "MoltenVK_icd.json"
-    if not driver.is_file():
-        parser.error(f"MoltenVK driver manifest is missing: {driver}")
+    driver = select_driver(build, args.vulkan_driver)
+    print(f"Vulkan driver: {driver}", flush=True)
     env = os.environ.copy()
     env["DYLD_LIBRARY_PATH"] = os.pathsep.join(filter(None, (str(Path(prefix) / "lib"),
                                                           env.get("DYLD_LIBRARY_PATH"))))

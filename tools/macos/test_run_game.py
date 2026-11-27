@@ -1,8 +1,12 @@
 from pathlib import Path
+import json
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from run_game import prepare_game
+from run_game import prepare_game, select_driver
+from build_moltenvk import RELEASE, build_driver
 
 
 class PrepareGameTests(unittest.TestCase):
@@ -53,6 +57,96 @@ class PrepareGameTests(unittest.TestCase):
             source = Path(directory)
             with self.assertRaisesRegex(ValueError, "must not overlap"):
                 prepare_game(source, source)
+
+
+class DriverTests(unittest.TestCase):
+    def make_driver(self, directory: Path) -> Path:
+        directory.mkdir(parents=True)
+        (directory / "libMoltenVK.dylib").touch()
+        driver = directory / "MoltenVK_icd.json"
+        driver.write_text(json.dumps({"ICD": {"library_path": "./libMoltenVK.dylib"}}))
+        return driver
+
+    def test_prefers_local_driver_and_accepts_explicit_override(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            local = self.make_driver(build / "moltenvk")
+            override = self.make_driver(build / "other")
+            with patch("run_game.subprocess.check_output") as brew:
+                self.assertEqual(select_driver(build), local)
+                self.assertEqual(select_driver(build, override), override.resolve())
+                brew.assert_not_called()
+
+    def test_uses_homebrew_when_no_local_build_exists(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            prefix = build / "brew"
+            driver = self.make_driver(prefix / "etc/vulkan/icd.d")
+            with patch("run_game.subprocess.check_output", return_value=str(prefix) + "\n"):
+                self.assertEqual(select_driver(build), driver)
+
+    def test_incomplete_local_driver_is_an_error_not_a_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            driver = self.make_driver(build / "moltenvk")
+            driver.with_name("libMoltenVK.dylib").unlink()
+            with self.assertRaisesRegex(ValueError, "library is missing"):
+                select_driver(build)
+            with self.assertRaisesRegex(ValueError, "manifest is missing"):
+                select_driver(build, build / "missing.json")
+
+    def test_local_build_checks_xcode_before_creating_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory) / "build"
+            with patch("build_moltenvk.platform.system", return_value="Darwin"), \
+                    patch("build_moltenvk.platform.machine", return_value="arm64"), \
+                    patch("build_moltenvk.run", side_effect=subprocess.CalledProcessError(1, "xcodebuild")) as run:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    build_driver(build)
+                run.assert_called_once_with("xcodebuild", "-version")
+            self.assertFalse(build.exists())
+
+    def test_build_publishes_portable_driver_after_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory).resolve()
+            source = build / "_deps/moltenvk-src"
+            library = source / "Package/Latest/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib"
+            library.parent.mkdir(parents=True)
+            library.write_bytes(b"test driver")
+            with patch("build_moltenvk.platform.system", return_value="Darwin"), \
+                    patch("build_moltenvk.platform.machine", return_value="arm64"), \
+                    patch("build_moltenvk.subprocess.check_output", side_effect=[RELEASE + "\n", b""]), \
+                    patch("build_moltenvk.subprocess.run", return_value=subprocess.CompletedProcess([], 1)), \
+                    patch("build_moltenvk.run") as run:
+                manifest = build_driver(build)
+            self.assertEqual(manifest, build / "moltenvk/MoltenVK_icd.json")
+            data = json.loads(manifest.read_text())
+            self.assertEqual(data, {
+                "file_format_version": "1.0.0",
+                "ICD": {"library_path": "./libMoltenVK.dylib", "api_version": "1.4.0",
+                        "is_portability_driver": True},
+            })
+            self.assertEqual((manifest.parent / data["ICD"]["library_path"]).read_bytes(), b"test driver")
+            self.assertEqual(select_driver(build), manifest)
+            run.assert_any_call("./fetchDependencies", "--macos", cwd=source)
+            self.assertEqual(run.call_args.args, ("lipo", "-verify_arch", "arm64", str(library)))
+            self.assertFalse(list(manifest.parent.glob("*.tmp")))
+
+    def test_failed_build_does_not_publish_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory).resolve()
+            source = build / "_deps/moltenvk-src"
+            source.mkdir(parents=True)
+            with patch("build_moltenvk.platform.system", return_value="Darwin"), \
+                    patch("build_moltenvk.platform.machine", return_value="arm64"), \
+                    patch("build_moltenvk.subprocess.check_output", side_effect=[RELEASE + "\n", b""]), \
+                    patch("build_moltenvk.subprocess.run", return_value=subprocess.CompletedProcess([], 1)), \
+                    patch("build_moltenvk.run", side_effect=[
+                        None, None, None, None, subprocess.CalledProcessError(1, "xcodebuild"),
+                    ]):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    build_driver(build)
+            self.assertFalse((build / "moltenvk/MoltenVK_icd.json").exists())
 
 
 if __name__ == "__main__":

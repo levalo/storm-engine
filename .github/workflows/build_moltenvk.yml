@@ -1,0 +1,30 @@
+name: Build patched MoltenVK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/macos
+      - name: Test driver tooling
+        run: python3 -B -m unittest discover -s tools/macos -p test_run_game.py
+      - name: Build ARM64 driver with pool-lifetime fix
+        run: python3 -B tools/macos/build_moltenvk.py
+      - name: Include upstream license
+        run: cp build/macos-arm64/_deps/moltenvk-src/LICENSE build/macos-arm64/moltenvk/LICENSE
+      - name: Upload patched driver
+        uses: actions/upload-artifact@v4
+        with:
+          name: moltenvk-pool-lifetime-macos-arm64
+          path: build/macos-arm64/moltenvk/
+          if-no-files-found: error
+          retention-days: 14
